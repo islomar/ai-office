@@ -44,6 +44,11 @@ For disk reorganizations, history rewrites, bulk moves or deletions, and system 
 - Never recommend disabling tools, MCP connectors or hooks without first asking which ones I use.
 - Never delete committed files, such as vendored folders, as a side effect of another task.
 
+## Plan Mode
+
+- Make the plan extremely concise. Sacrifice grammar for the sake of concision.
+- At the end of each plan, give me a list of unresolved questions to answer, if any.
+
 ## Markdown Linting
 
 - A PostToolUse hook runs rumdl with `--fix` after every edit of a Markdown file.

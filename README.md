@@ -148,6 +148,33 @@ npx -y skills@1.8.1 add islomar/ai-office --skill <name> -a claude-code -a openc
 make -C ~/workspace/ai-office write-workflow REPO="$PWD"
 ```
 
+### Install a skill by someone else
+
+Never with `npx skills add`: use the gate, which scans the skill with [SkillSpector](https://github.com/NVIDIA/SkillSpector) first.
+The reasons and the limits are in [DR-15056d](decisions/DR-15056d-scan-skills-by-others-before-they-are-installed-or-used.md).
+
+```bash
+make install-skill SRC=owner/repo SKILL=name   # scan, then install the same copy for all my repositories
+make update-skills                             # scan new versions, then install them
+make review-skills                             # scan and approve skills that are already installed
+make skill-status                              # what is approved
+make skill-gate-mode MODE=block                # or warn: what Claude Code does with an unapproved skill
+```
+
+Run them in a terminal: some approvals ask a question.
+A score above 50 is blocked. After reading the report, add `HIGH_RISK=1` to approve it by hand.
+Approvals and reports are in `~/.local/state/skill-gate`.
+
+Install the scanner with `uv tool install --python 3.13 git+https://github.com/NVIDIA/skillspector.git`.
+The hook needs these entries under `hooks` in `~/.claude/settings.json`:
+
+```json
+"PreToolUse": [{"matcher": "Skill", "hooks": [
+  {"type": "command", "command": "~/workspace/ai-office/tools/ai_office/skill_gate.py hook", "timeout": 30, "onFailure": "block"}]}],
+"UserPromptExpansion": [{"hooks": [
+  {"type": "command", "command": "~/workspace/ai-office/tools/ai_office/skill_gate.py hook", "timeout": 30, "onFailure": "block"}]}]
+```
+
 ### Keep installed skills up to date
 
 Nothing to do.
@@ -196,6 +223,7 @@ Each command prints the new file. Open it and fill the sections its folder READM
 | A skill does not appear in Claude Code | Run `make link-skills`, then start a new session |
 | `/install-my-skill` says `BLOCKED: ... not pushed` | Commit and push this repository first: the skills CLI installs from GitHub |
 | `npx -y skills@...` asks for permission | The allow rule in `~/.claude/settings.json` does not match the pinned version |
+| Claude Code says `Skill gate: ... is new or changed` | Run the `make review-skills` command it prints, in a terminal |
 | `make check` fails | Read the file and line it prints. Records need the front matter their folder README lists |
 | The update workflow never opens a pull request | In the repository: Settings, Actions, General, allow GitHub Actions to create pull requests. `install-plan` prints the command |
 

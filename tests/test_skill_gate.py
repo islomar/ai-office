@@ -1,0 +1,244 @@
+"""Tests for tools/ai_office/skill_gate.py. Each test has its own home folder and a fake SkillSpector."""
+
+import json
+import os
+import pty
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parent.parent / "tools/ai_office/skill_gate.py"
+
+# Reads the result to give from $HOME/scanner.json and logs each call.
+FAKE_SCANNER = """#!/usr/bin/python3 -I
+import json, os, sys, time
+home = os.environ["HOME"]
+plan = json.load(open(home + "/scanner.json"))
+open(home + "/scans.log", "a").write(" ".join(sys.argv[1:]) + "\\n")
+time.sleep(plan.get("sleep", 0))
+if plan.get("report", True):
+    json.dump({
+        "risk_assessment": {"score": plan["score"], "severity": "X", "recommendation": "X"},
+        "analysis_completeness": {"is_complete": plan.get("complete", True), "coverage_percent": 50},
+        "execution_successful": True,
+        "issues": [{"severity": "HIGH", "id": "T1", "pattern": "p", "finding": "\\x1b[2Jhidden", "location": {}}],
+    }, open(sys.argv[sys.argv.index("--output") + 1], "w"))
+sys.exit(plan.get("exit", 1 if plan["score"] > 50 else 0))
+"""
+
+
+class SkillGateTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name).resolve()
+        scanner = self.home / "bin/skillspector"
+        scanner.parent.mkdir()
+        scanner.write_text(FAKE_SCANNER)
+        scanner.chmod(0o755)
+        self.env = {"HOME": str(self.home), "PATH": f"{scanner.parent}:/usr/bin:/bin", "SKILL_GATE_SCAN_TIMEOUT": "5"}
+        self.agents = self.home / ".agents/skills"
+        self.claude = self.home / ".claude/skills"
+        self.scanner(score=0)
+
+    def scanner(self, **plan):
+        (self.home / "scanner.json").write_text(json.dumps(plan))
+
+    def scans(self):
+        log = self.home / "scans.log"
+        return log.read_text().splitlines() if log.exists() else []
+
+    def skill(self, folder, name="demo", text="Do it"):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: d\n---\n{text}\n")
+        return folder
+
+    def gate(self, *arguments, stdin="", answers=None):
+        """With answers, the script gets a terminal as stdin and reads them from it."""
+        if answers is None:
+            return subprocess.run([SCRIPT, *arguments], input=stdin, env=self.env, capture_output=True, text=True)
+        controller, terminal = pty.openpty()
+        os.write(controller, answers.encode())
+        try:
+            return subprocess.run([SCRIPT, *arguments], stdin=terminal, env=self.env, capture_output=True, text=True)
+        finally:
+            os.close(controller)
+            os.close(terminal)
+
+    def hook(self, name, event="PreToolUse", cwd=None):
+        payload = {"hook_event_name": event, "cwd": str(cwd or self.home)}
+        payload.update({"tool_input": {"skill": name}} if event == "PreToolUse" else {"command_name": name})
+        return self.gate("hook", stdin=json.dumps(payload))
+
+    # Install
+
+    def test_installs_a_low_risk_skill_and_the_hook_accepts_it(self):
+        source = self.skill(self.home / "src/demo")
+        result = self.gate("install", str(source.parent))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.claude / "demo").resolve(), self.agents / "demo")
+        self.assertEqual(self.hook("demo").returncode, 0)
+        self.assertIn("--no-llm", self.scans()[0])
+        self.assertNotIn("--use-shipped-baseline", self.scans()[0])
+
+    def test_refuses_to_install(self):
+        self.skill(self.home / "src/demo")
+        cases = {
+            "high score": {"score": 51},
+            "medium score without a terminal": {"score": 21},
+            "partial scan without a terminal": {"score": 0, "complete": False},
+            "scanner error": {"score": 0, "exit": 2},
+            "no report": {"score": 0, "report": False},
+            "timeout": {"score": 0, "sleep": 30},
+        }
+        self.env["SKILL_GATE_SCAN_TIMEOUT"] = "1"
+        for case, plan in cases.items():
+            with self.subTest(case):
+                self.scanner(**plan)
+                result = self.gate("install", str(self.home / "src"))
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("BLOCKED", result.stderr)
+                self.assertFalse((self.agents / "demo").exists())
+                self.assertFalse((self.claude / "demo").is_symlink())
+
+    def test_a_person_can_approve_a_medium_score(self):
+        self.skill(self.home / "src/demo")
+        self.scanner(score=43, complete=False)
+        self.assertEqual(self.gate("install", str(self.home / "src"), answers="n\n").returncode, 1)
+        result = self.gate("install", str(self.home / "src"), answers="y\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("\x1b", result.stdout)
+
+    def test_a_high_score_needs_the_flag_the_name_and_a_reason(self):
+        source = self.skill(self.home / "src/demo").parent
+        self.scanner(score=100)
+        self.assertEqual(self.gate("install", str(source), answers="demo\nread it\n").returncode, 1)
+        high_risk = ("install", str(source), "--accept-high-risk")
+        self.assertEqual(self.gate(*high_risk, answers="y\nread it\n").returncode, 1)
+        self.assertEqual(self.gate(*high_risk, answers="demo\n\n").returncode, 1)
+        self.assertEqual(self.gate(*high_risk, answers="demo\nread it\n").returncode, 0)
+
+    def test_refuses_links_that_leave_the_skill(self):
+        source = self.skill(self.home / "src/demo")
+        (self.home / "secret").write_text("x")
+        (source / "notes.md").symlink_to("../../secret")
+        result = self.gate("install", str(source.parent))
+        self.assertIn("links outside", result.stderr)
+        self.assertEqual(self.scans(), [])
+
+    def test_refuses_unsafe_names_and_existing_skills(self):
+        self.skill(self.home / "src", name="../../evil")
+        self.assertIn("invalid skill name", self.gate("install", str(self.home / "src")).stderr)
+        self.skill(self.home / "other/demo")
+        self.skill(self.claude / "demo", text="mine")
+        self.assertIn("already exists", self.gate("install", str(self.home / "other")).stderr)
+
+    def test_asks_which_skill_when_there_are_several(self):
+        self.skill(self.home / "src/one", name="one")
+        self.skill(self.home / "src/two", name="two")
+        self.assertIn("several skills match", self.gate("install", str(self.home / "src")).stderr)
+        self.assertEqual(self.gate("install", str(self.home / "src"), "--skill", "two").returncode, 0)
+        self.assertEqual([d.name for d in self.agents.iterdir()], ["two"])
+
+    # Update
+
+    def git(self, *arguments):
+        identity = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
+        subprocess.run(["git", "-C", self.home / "repo", *identity, *arguments], check=True, env=self.env, capture_output=True)
+
+    def test_update_scans_new_versions_and_keeps_the_old_one_when_refused(self):
+        source = self.skill(self.home / "repo/skills/demo")
+        self.git("init", "-q")
+        self.git("add", ".")
+        self.git("commit", "-qm", "one")
+        self.assertEqual(self.gate("install", str(self.home / "repo")).returncode, 0)
+        self.assertIn("no changes", self.gate("update").stdout)
+        self.assertEqual(len(self.scans()), 1)
+
+        self.skill(source, text="Version two")
+        self.git("commit", "-qam", "two")
+        self.scanner(score=80)
+        self.assertEqual(self.gate("update").returncode, 1)
+        self.assertNotIn("Version two", (self.agents / "demo/SKILL.md").read_text())
+        self.scanner(score=0)
+        self.assertEqual(self.gate("update").returncode, 0)
+        self.assertIn("Version two", (self.agents / "demo/SKILL.md").read_text())
+        self.assertEqual(self.hook("demo").returncode, 0)
+
+    def test_update_reads_the_lock_file_of_the_skills_cli(self):
+        self.skill(self.home / "repo/skills/demo", text="New")
+        self.git("init", "-q")
+        self.git("add", ".")
+        self.git("commit", "-qm", "one")
+        self.skill(self.agents / "demo", text="Old")
+        entry = {"sourceUrl": str(self.home / "repo"), "skillPath": "skills/demo/SKILL.md"}
+        (self.home / ".agents/.skill-lock.json").write_text(json.dumps({"skills": {"demo": entry}}))
+        self.assertEqual(self.gate("update").returncode, 0)
+        self.assertIn("New", (self.agents / "demo/SKILL.md").read_text())
+
+    # Review and hook
+
+    def test_any_change_cancels_the_approval(self):
+        folder = self.skill(self.claude / "demo")
+        self.assertEqual(self.hook("demo").returncode, 2)
+        self.assertEqual(self.gate("review").returncode, 0)
+        self.assertEqual(self.hook("demo").returncode, 0)
+        (folder / "__pycache__").mkdir()
+        (folder / "__pycache__/a.pyc").write_text("x")
+        self.assertEqual(self.hook("demo").returncode, 0)
+        (folder / "run.sh").write_text("echo hi")
+        self.assertEqual(self.hook("demo").returncode, 2)
+
+    def test_review_by_name_covers_both_copies_and_accepts_a_path(self):
+        self.skill(self.claude / "demo", text="one")
+        self.skill(self.agents / "demo", text="two")
+        self.assertEqual(self.gate("review", "demo").returncode, 0)
+        self.assertNotIn("NOT APPROVED", self.gate("status").stdout)
+        project = self.skill(self.home / "project/.claude/skills/other")
+        self.assertEqual(self.gate("review", str(project)).returncode, 0)
+        self.assertEqual(self.hook("other", cwd=self.home / "project").returncode, 0)
+
+    def test_hook_covers_typed_commands_project_skills_and_declared_names(self):
+        project = self.home / "project"
+        self.skill(project / ".claude/skills/folder", name="alias")
+        self.skill(project / "apps/web/.claude/skills/deploy", name="deploy")
+        for name in ("folder", "alias", "apps/web:deploy"):
+            with self.subTest(name):
+                self.assertEqual(self.hook(name, "UserPromptExpansion", project / "src").returncode, 2)
+                self.assertEqual(self.hook(name, "PreToolUse", project).returncode, 2)
+
+    def test_hook_ignores_skills_without_a_folder(self):
+        for name in ("code-review", "plugin:skill"):
+            self.assertEqual(self.hook(name).returncode, 0)
+
+    def test_own_skills_and_exact_copies_are_trusted(self):
+        own = self.skill(self.home / "workspace/ai-office/skills/demo")
+        self.claude.mkdir(parents=True)
+        (self.claude / "demo").symlink_to(own)
+        self.assertEqual(self.hook("demo").returncode, 0)
+        copy = self.skill(self.home / "project/.claude/skills/demo")
+        self.assertEqual(self.hook("demo", cwd=self.home / "project").returncode, 0)
+        (copy / "extra.md").write_text("x")
+        self.assertEqual(self.hook("demo", cwd=self.home / "project").returncode, 2)
+
+    def test_warn_mode_lets_the_skill_run_with_a_message(self):
+        self.skill(self.claude / "demo")
+        self.assertEqual(self.gate("mode", "warn").returncode, 0)
+        result = self.hook("demo")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("demo is new or changed", json.loads(result.stdout)["systemMessage"])
+        self.assertEqual(self.gate("mode", "block").returncode, 0)
+        self.assertEqual(self.hook("demo").returncode, 2)
+        self.assertEqual(self.gate("mode", "warn").returncode, 1)
+
+    def test_hook_blocks_when_it_cannot_decide(self):
+        self.assertEqual(self.gate("hook", stdin="not json").returncode, 2)
+        state = self.home / ".local/state/skill-gate/state.json"
+        state.parent.mkdir(parents=True)
+        state.write_text("{broken")
+        self.assertEqual(self.hook("demo").returncode, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

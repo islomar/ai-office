@@ -81,20 +81,21 @@ write-workflow: ## Write the skills update workflow into a repo: make write-work
 # Skills written by others go through a SkillSpector scan before they are installed or used.
 SKILL_GATE := ./tools/ai_office/skill_gate.py
 ACCEPT := $(if $(HIGH_RISK),--accept-high-risk)
+STATIC := $(if $(NO_LLM),--no-llm)
 
-scan-skill: ## Scan a skill by someone else without installing it: make scan-skill SRC=owner/repo [SKILL=name] [REF=tag]
-	@test -n "$(SRC)" || { echo 'Usage: make scan-skill SRC=owner/repo [SKILL=name] [REF=tag]'; exit 1; }
-	@$(SKILL_GATE) scan "$(SRC)" --skill "$(SKILL)" --ref "$(REF)"
+scan-skill: ## Scan a skill by someone else without installing it: make scan-skill SRC=owner/repo [SKILL=name] [REF=tag] [NO_LLM=1]
+	@test -n "$(SRC)" || { echo 'Usage: make scan-skill SRC=owner/repo [SKILL=name] [REF=tag] [NO_LLM=1]'; exit 1; }
+	@$(SKILL_GATE) scan "$(SRC)" --skill "$(SKILL)" --ref "$(REF)" $(STATIC)
 
-install-skill: ## Scan a skill by someone else, then install it: make install-skill SRC=owner/repo [SKILL=name] [REF=tag] [HIGH_RISK=1]
-	@test -n "$(SRC)" || { echo 'Usage: make install-skill SRC=owner/repo [SKILL=name] [REF=tag] [HIGH_RISK=1]'; exit 1; }
-	@$(SKILL_GATE) install "$(SRC)" --skill "$(SKILL)" --ref "$(REF)" $(ACCEPT)
+install-skill: ## Scan a skill by someone else, then install it: make install-skill SRC=owner/repo [SKILL=name] [REF=tag] [NO_LLM=1] [HIGH_RISK=1]
+	@test -n "$(SRC)" || { echo 'Usage: make install-skill SRC=owner/repo [SKILL=name] [REF=tag] [NO_LLM=1] [HIGH_RISK=1]'; exit 1; }
+	@$(SKILL_GATE) install "$(SRC)" --skill "$(SKILL)" --ref "$(REF)" $(STATIC) $(ACCEPT)
 
-update-skills: ## Scan new versions of the installed skills, then install them: [SKILL=name] [HIGH_RISK=1]
-	@$(SKILL_GATE) update $(if $(SKILL),"$(SKILL)") $(ACCEPT)
+update-skills: ## Scan new versions of the installed skills, then install them: [SKILL=name] [NO_LLM=1] [HIGH_RISK=1]
+	@$(SKILL_GATE) update $(if $(SKILL),"$(SKILL)") $(STATIC) $(ACCEPT)
 
-review-skills: ## Scan and approve skills already installed: [SKILL=name-or-path] [HIGH_RISK=1]
-	@$(SKILL_GATE) review $(if $(SKILL),"$(SKILL)") $(ACCEPT)
+review-skills: ## Scan and approve skills already installed: [SKILL=name-or-path] [NO_LLM=1] [HIGH_RISK=1]
+	@$(SKILL_GATE) review $(if $(SKILL),"$(SKILL)") $(STATIC) $(ACCEPT)
 
 skill-status: ## List the installed skills and their approval
 	@$(SKILL_GATE) status

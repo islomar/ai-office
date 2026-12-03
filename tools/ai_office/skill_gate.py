@@ -12,8 +12,10 @@ Usage (the Makefile has a target for each one):
 
 An approval is the hash of a skill folder. Any change to the folder cancels it.
 The hook only compares hashes. It never scans, so it stays fast.
-Scans are static (--no-llm): file contents stay on this machine.
-SkillSpector still sends dependency names and versions to OSV.dev.
+Scans use the LLM of the local Claude login, so file contents go to Anthropic.
+When the LLM fails, the static scan decides, and a person has to approve the skill.
+--no-llm asks for a static scan: file contents stay on this machine.
+SkillSpector always sends dependency names and versions to OSV.dev.
 State lives in ~/.local/state/skill-gate.
 """
 
@@ -34,12 +36,15 @@ from pathlib import Path
 
 AUTO_APPROVE_MAX = 20  # SkillSpector: 0-20 SAFE
 HIGH_RISK_ABOVE = 50  # SkillSpector: 51-100 DO_NOT_INSTALL
+LLM_PROVIDER = "claude_cli"  # SkillSpector runs it without tools, MCP servers or settings
 SCAN_TIMEOUT = int(os.environ.get("SKILL_GATE_SCAN_TIMEOUT", "1200"))
 NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 # Python writes this folder when a skill's script runs, so it cannot count as a change.
 IGNORED_DIR = "__pycache__"
 # Skills that Claude Code downloads from the claude.ai account.
 SYNCED_DIR = "synced"
+
+SCAN_MODES = {"llm": "static and LLM", "static": "static only, as asked", "fallback": "fallback, because the LLM scan failed"}
 
 HOME = Path.home()
 AGENTS_SKILLS = HOME / ".agents/skills"
@@ -157,27 +162,47 @@ def is_approved(skill_dir, state):
 # --- Scan and decision -----------------------------------------------------
 
 
-def scan(skill_dir, label):
-    """Run SkillSpector. Returns the report and its path. Anything but a full report raises."""
+def failure_detail(report_path, stderr):
+    """The LLM error in the report is readable. The end of stderr is the second choice."""
+    try:
+        return str(json.loads(report_path.read_text())["metadata"]["llm_error"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return stderr[-500:].strip()
+
+
+def run_scanner(skill_dir, report_path, use_llm):
+    """Run SkillSpector once. Anything but a usable report raises."""
     scanner = shutil.which("skillspector") or str(HOME / ".local/bin/skillspector")
-    reports = STATE_DIR / "reports"
-    reports.mkdir(parents=True, exist_ok=True)
-    report_path = reports / f"{label}.json"
     report_path.unlink(missing_ok=True)
-    print(f"Scanning {label} (limit {SCAN_TIMEOUT} s)...", flush=True)
     # --use-shipped-baseline stays off: it lets the author of a skill hide findings.
-    command = [scanner, "scan", str(skill_dir), "--no-llm", "--format", "json", "--output", str(report_path)]
+    command = [scanner, "scan", str(skill_dir), "--format", "json", "--output", str(report_path)]
+    environment = dict(os.environ)
+    if use_llm:
+        if not shutil.which("claude"):
+            raise GateError("claude is not on the PATH")
+        environment["SKILLSPECTOR_PROVIDER"] = LLM_PROVIDER
+        # A model set for another provider would not exist in this one.
+        environment.pop("SKILLSPECTOR_MODEL", None)
+    else:
+        command.append("--no-llm")
     try:
         with tempfile.TemporaryDirectory() as neutral_dir:
             result = subprocess.run(
-                command, cwd=neutral_dir, timeout=SCAN_TIMEOUT, capture_output=True, text=True, errors="replace"
+                command,
+                cwd=neutral_dir,
+                env=environment,
+                timeout=SCAN_TIMEOUT,
+                capture_output=True,
+                text=True,
+                errors="replace",
             )
     except subprocess.TimeoutExpired:
         raise GateError(f"the scan passed {SCAN_TIMEOUT} s. Set SKILL_GATE_SCAN_TIMEOUT to allow more") from None
     except OSError as error:
         raise GateError(f"cannot run SkillSpector: {error}") from None
     if result.returncode not in (0, 1):
-        raise GateError(f"SkillSpector failed with exit code {result.returncode}: {printable(result.stderr[-500:])}")
+        detail = printable(failure_detail(report_path, result.stderr))
+        raise GateError(f"SkillSpector failed with exit code {result.returncode}: {detail}")
     try:
         report = json.loads(report_path.read_text())
         score = report["risk_assessment"]["score"]
@@ -187,7 +212,48 @@ def scan(skill_dir, label):
         valid = False
     if not valid:
         raise GateError("SkillSpector left no usable report")
-    return report, report_path
+    return report
+
+
+def llm_problem(report):
+    """Why the LLM part of a scan cannot be trusted, or None when every call worked."""
+    metadata = report.get("metadata")
+    if not isinstance(metadata, dict):
+        return "the report does not say if the LLM ran"
+    attempted, succeeded = metadata.get("llm_calls_attempted"), metadata.get("llm_calls_succeeded")
+    if metadata.get("llm_available") is True and not metadata.get("llm_degraded") and attempted and attempted == succeeded:
+        return None
+    return metadata.get("llm_error") or f"{succeeded or 0} of {attempted or 0} LLM calls worked"
+
+
+def scan(skill_dir, label, no_llm):
+    """Scan with the LLM, or without it when that fails. Returns the report, its path and the mode."""
+    reports = STATE_DIR / "reports"
+    reports.mkdir(parents=True, exist_ok=True)
+    report_path = reports / f"{label}.json"
+    if no_llm:
+        print(f"Scanning {label} without the LLM (limit {SCAN_TIMEOUT} s)...", flush=True)
+        return run_scanner(skill_dir, report_path, use_llm=False), report_path, "static"
+
+    print(f"Scanning {label} with the LLM, {LLM_PROVIDER} (limit {SCAN_TIMEOUT} s)...", flush=True)
+    llm_report = None
+    try:
+        llm_report = run_scanner(skill_dir, report_path, use_llm=True)
+        problem = llm_problem(llm_report)
+    except GateError as error:
+        problem = str(error)
+    if problem is None:
+        return llm_report, report_path, "llm"
+
+    print(f"WARNING: LLM scan failed ({printable(problem)}). Using the static scan only.", flush=True)
+    print("To check the login, run: claude auth status", flush=True)
+    static_path = reports / f"{label}.static.json"
+    static_report = run_scanner(skill_dir, static_path, use_llm=False)
+    # The calls that did work can have found more than the static scan.
+    if llm_report and llm_report["risk_assessment"]["score"] > static_report["risk_assessment"]["score"]:
+        print("The incomplete LLM scan has the higher score, so that one counts.")
+        return llm_report, report_path, "fallback"
+    return static_report, static_path, "fallback"
 
 
 def printable(text):
@@ -195,9 +261,16 @@ def printable(text):
     return "".join(c if c.isprintable() else " " for c in str(text))
 
 
-def print_report(label, report, report_path):
+def can_auto_approve(report, mode):
+    """After a fallback a person decides: a skill could make the LLM fail to avoid it."""
+    score, complete = report["risk_assessment"]["score"], report["analysis_completeness"]["is_complete"]
+    return score <= AUTO_APPROVE_MAX and complete and mode != "fallback"
+
+
+def print_report(label, report, report_path, mode):
     risk, coverage = report["risk_assessment"], report["analysis_completeness"]
     print(f"\n{label}: score {risk['score']}/100, {risk.get('severity')}, {risk.get('recommendation')}")
+    print(f"  Scan mode: {SCAN_MODES[mode]}")
     if not coverage["is_complete"]:
         print(f"  Partial scan: {coverage.get('coverage_percent')}% of the files fully inspected")
     for issue in report.get("issues", []):
@@ -208,10 +281,10 @@ def print_report(label, report, report_path):
     print(f"  Full report: {report_path}")
 
 
-def decide(label, report, accept_high_risk):
+def decide(label, report, mode, accept_high_risk):
     """Returns the reason for the approval, or raises GateError."""
-    score, complete = report["risk_assessment"]["score"], report["analysis_completeness"]["is_complete"]
-    if score <= AUTO_APPROVE_MAX and complete:
+    score = report["risk_assessment"]["score"]
+    if can_auto_approve(report, mode):
         return "automatic: low score and full scan"
     if score > HIGH_RISK_ABOVE and not accept_high_risk:
         raise GateError(f"score {score} is above {HIGH_RISK_ABOVE}. After reading the report, HIGH_RISK=1 lets you approve it")
@@ -229,14 +302,14 @@ def decide(label, report, accept_high_risk):
     return "approved by hand"
 
 
-def scan_and_approve(staged, label, state, accept_high_risk):
+def scan_and_approve(staged, label, state, args):
     """Returns the hash of the staged copy once it is approved."""
     digest = hash_skill(staged)
     if digest in state["approved"]:
         return digest
-    report, report_path = scan(staged, label)
-    print_report(label, report, report_path)
-    reason = decide(label, report, accept_high_risk)
+    report, report_path, mode = scan(staged, label, args.no_llm)
+    print_report(label, report, report_path, mode)
+    reason = decide(label, report, mode, args.accept_high_risk)
     if hash_skill(staged) != digest:
         raise GateError("the staged copy changed during the scan")
     state["approved"][digest] = {
@@ -244,6 +317,7 @@ def scan_and_approve(staged, label, state, accept_high_risk):
         "score": report["risk_assessment"]["score"],
         "complete": report["analysis_completeness"]["is_complete"],
         "reason": reason,
+        "scan": mode,
         "date": datetime.date.today().isoformat(),
     }
     return digest
@@ -344,21 +418,22 @@ def scan_only(args):
         check_name(name)
         stage_skill(folder, staged)
         # Its own label keeps the report behind an earlier approval of the same skill.
-        report, report_path = scan(staged, f"{name}.scan-only")
-    print_report(name, report, report_path)
-    score, complete = report["risk_assessment"]["score"], report["analysis_completeness"]["is_complete"]
-    if score > HIGH_RISK_ABOVE:
+        report, report_path, mode = scan(staged, f"{name}.scan-only", args.no_llm)
+    print_report(name, report, report_path, mode)
+    if report["risk_assessment"]["score"] > HIGH_RISK_ABOVE:
         verdict = "block it, unless you pass HIGH_RISK=1"
-    elif score > AUTO_APPROVE_MAX or not complete:
-        verdict = "ask for your approval"
-    else:
+    elif can_auto_approve(report, mode):
         verdict = "install it without asking"
+    else:
+        verdict = "ask for your approval"
     print(f"\nNothing was installed or approved. install-skill would {verdict}.")
     # Only the user's own arguments and the checked name go in a command to paste, never a path from the source.
     command = ["make", "install-skill", f"SRC={args.source}", f"SKILL={args.skill or name}"]
     if commit:
         print(f"Scanned commit: {commit}")
         command.append(f"REF={commit}")
+    if args.no_llm:
+        command.append("NO_LLM=1")
     print(f"To install this version: {shlex.join(command)}")
     return 0
 
@@ -376,7 +451,7 @@ def install(args):
             if path.exists() or path.is_symlink():
                 raise GateError(f"{path} already exists. Use update for a new version")
         stage_skill(folder, staged)
-        digest = scan_and_approve(staged, name, state, args.accept_high_risk)
+        digest = scan_and_approve(staged, name, state, args)
         put_in_place(staged, name, digest)
         path = folder.relative_to(repository).as_posix()
     state["sources"][name] = {"url": url, "path": path, "ref": args.ref, "commit": commit}
@@ -418,7 +493,7 @@ def update(args):
                 if hash_skill(staged) == hash_skill(AGENTS_SKILLS / name):
                     print(f"{name}: no changes")
                     continue
-                digest = scan_and_approve(staged, name, state, args.accept_high_risk)
+                digest = scan_and_approve(staged, name, state, args)
                 put_in_place(staged, name, digest)
             state["sources"][name] = {**source, "commit": commit}
             save_state(state)
@@ -454,7 +529,7 @@ def review(args):
             with tempfile.TemporaryDirectory(prefix="skill-gate-") as work:
                 staged = Path(work, "staged")
                 stage_skill(folder, staged)
-                scan_and_approve(staged, name, state, args.accept_high_risk)
+                scan_and_approve(staged, name, state, args)
             save_state(state)
             print(f"{name}: approved")
         except (GateError, OSError) as error:
@@ -551,17 +626,21 @@ def parse_arguments(arguments):
     commands = parser.add_subparsers(dest="command", required=True)
     high_risk = {"action": "store_true", "help": f"allow a manual approval above score {HIGH_RISK_ABOVE}"}
 
+    no_llm = {"action": "store_true", "help": "static scan only: file contents stay on this machine"}
+
     for name, function in (("scan", scan_only), ("install", install)):
         command = commands.add_parser(name)
         command.add_argument("source")
         command.add_argument("--skill", default="")
         command.add_argument("--ref", default="")
+        command.add_argument("--no-llm", **no_llm)
         command.set_defaults(run=function)
     command.add_argument("--accept-high-risk", **high_risk)
 
     for name, function in (("update", update), ("review", review)):
         command = commands.add_parser(name)
         command.add_argument("names", nargs="*")
+        command.add_argument("--no-llm", **no_llm)
         command.add_argument("--accept-high-risk", **high_risk)
         command.set_defaults(run=function)
 

@@ -26,6 +26,7 @@ A hook on the install command would miss my own terminal, a `git clone`, and rep
   Above 50: blocked, unless a person passes `HIGH_RISK=1`, types the skill name and gives a reason.
 - An error, a timeout or a missing report is never an approval.
 - Scans are static, so file contents stay on the machine.
+  Replaced by [DR-5c33b5](DR-5c33b5-scan-skills-with-the-llm-of-the-local-claude-login.md): scans use an LLM by default.
 - My own skills in `skills/`, and exact copies of them, are trusted without a scan.
 - The script uses only the Python standard library, so the hook starts fast and does not need uv.
 

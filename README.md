@@ -163,6 +163,10 @@ make skill-gate-mode MODE=block                # or warn: what Claude Code does 
 ```
 
 Run them in a terminal: some approvals ask a question.
+Scans use an LLM through the local `claude` login, so the files of the skill go to Anthropic and the calls count against my plan.
+If the LLM fails, the command says so, runs the static scan only and asks before it approves anything.
+Add `NO_LLM=1` for a static scan, for example for a private skill. The reasons are in
+[DR-5c33b5](decisions/DR-5c33b5-scan-skills-with-the-llm-of-the-local-claude-login.md).
 A score above 50 is blocked. After reading the report, add `HIGH_RISK=1` to approve it by hand.
 Approvals and reports are in `~/.local/state/skill-gate`.
 

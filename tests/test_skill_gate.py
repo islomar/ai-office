@@ -15,13 +15,16 @@ FAKE_SCANNER = """#!/usr/bin/python3 -I
 import json, os, sys, time
 home = os.environ["HOME"]
 plan = json.load(open(home + "/scanner.json"))
-open(home + "/scans.log", "a").write(" ".join(sys.argv[1:]) + "\\n")
+if "--no-llm" not in sys.argv:
+    plan.update(plan.get("llm", {}))
+open(home + "/scans.log", "a").write(" ".join([os.environ.get("SKILLSPECTOR_PROVIDER", "-"), *sys.argv[1:]]) + "\\n")
 time.sleep(plan.get("sleep", 0))
 if plan.get("report", True):
     json.dump({
         "risk_assessment": {"score": plan["score"], "severity": "X", "recommendation": "X"},
         "analysis_completeness": {"is_complete": plan.get("complete", True), "coverage_percent": 50},
         "execution_successful": True,
+        "metadata": plan.get("metadata", {"llm_available": True, "llm_calls_attempted": 2, "llm_calls_succeeded": 2}),
         "issues": [{"severity": "HIGH", "id": "T1", "pattern": "p", "finding": "\\x1b[2Jhidden", "location": {}}],
     }, open(sys.argv[sys.argv.index("--output") + 1], "w"))
 sys.exit(plan.get("exit", 1 if plan["score"] > 50 else 0))
@@ -37,6 +40,9 @@ class SkillGateTest(unittest.TestCase):
         scanner.parent.mkdir()
         scanner.write_text(FAKE_SCANNER)
         scanner.chmod(0o755)
+        claude = scanner.parent / "claude"
+        claude.write_text("#!/bin/sh\n")
+        claude.chmod(0o755)
         self.env = {"HOME": str(self.home), "PATH": f"{scanner.parent}:/usr/bin:/bin", "SKILL_GATE_SCAN_TIMEOUT": "5"}
         self.agents = self.home / ".agents/skills"
         self.claude = self.home / ".claude/skills"
@@ -109,6 +115,64 @@ class SkillGateTest(unittest.TestCase):
         self.assertIn(f"SKILL=demo REF={commit}", self.gate("scan", str(source)).stdout)
         self.assertEqual(self.gate("install", str(source), "--skill", "demo", "--ref", commit).returncode, 0)
 
+    # LLM and fallback
+
+    def test_a_failed_llm_scan_falls_back_to_the_static_scan_and_asks(self):
+        source = str(self.skill(self.home / "src/demo").parent)
+        calls = {"llm_available": True, "llm_calls_attempted": 2, "llm_calls_succeeded": 2}
+        cases = {
+            "scanner error": {"exit": 2},
+            "scanner error with a reason": {"exit": 2, "metadata": {"llm_error": "3 of 3 calls failed"}},
+            "no report": {"report": False},
+            "timeout": {"sleep": 30},
+            "not available": {"metadata": {**calls, "llm_available": False, "llm_error": "\x1b[2Jno login"}},
+            "a failed call": {"metadata": {**calls, "llm_calls_succeeded": 1}},
+            "degraded": {"metadata": {**calls, "llm_degraded": True}},
+            "no calls": {"metadata": {"llm_available": True}},
+            "no metadata": {"metadata": None},
+        }
+        self.env["SKILL_GATE_SCAN_TIMEOUT"] = "1"
+        for case, llm in cases.items():
+            with self.subTest(case):
+                self.scanner(score=0, llm=llm)
+                before = len(self.scans())
+                result = self.gate("install", source)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("WARNING: LLM scan failed (", result.stdout)
+                self.assertNotIn("\x1b", result.stdout)
+                self.assertIn("needs a person", result.stderr)
+                self.assertEqual(["--no-llm" in scan for scan in self.scans()[before:]], [False, True])
+                self.assertFalse((self.agents / "demo").exists())
+        self.assertIn("would ask for your approval", self.gate("scan", source).stdout)
+        self.assertEqual(self.gate("install", source, answers="y\n").returncode, 0)
+
+    def test_the_fallback_says_why_the_llm_failed(self):
+        source = str(self.skill(self.home / "src/demo").parent)
+        self.scanner(score=0, llm={"exit": 2, "metadata": {"llm_error": "3 of 3 calls failed"}})
+        self.assertIn("exit code 2: 3 of 3 calls failed)", self.gate("scan", source).stdout)
+        (self.home / "bin/claude").unlink()
+        self.assertIn("(claude is not on the PATH)", self.gate("scan", source).stdout)
+
+    def test_the_higher_score_counts_after_a_fallback(self):
+        source = str(self.skill(self.home / "src/demo").parent)
+        failed = {"llm_available": True, "llm_calls_attempted": 2, "llm_calls_succeeded": 1}
+        for static_score, llm_score in ((0, 80), (80, 0)):
+            with self.subTest(static=static_score, llm=llm_score):
+                self.scanner(score=static_score, llm={"score": llm_score, "metadata": failed})
+                result = self.gate("install", source, answers="y\n")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("score 80 is above", result.stderr)
+
+    def test_no_llm_runs_one_static_scan_with_the_usual_rules(self):
+        source = str(self.skill(self.home / "src/demo").parent)
+        self.scanner(score=0, llm={"exit": 2})
+        self.assertIn("NO_LLM=1", self.gate("scan", source, "--no-llm").stdout)
+        result = self.gate("install", source, "--no-llm")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("WARNING", result.stdout)
+        self.assertTrue(all("--no-llm" in scan for scan in self.scans()))
+        self.assertEqual(len(self.scans()), 2)
+
     # Install
 
     def test_installs_a_low_risk_skill_and_the_hook_accepts_it(self):
@@ -117,7 +181,9 @@ class SkillGateTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.claude / "demo").resolve(), self.agents / "demo")
         self.assertEqual(self.hook("demo").returncode, 0)
-        self.assertIn("--no-llm", self.scans()[0])
+        self.assertEqual(len(self.scans()), 1)
+        self.assertTrue(self.scans()[0].startswith("claude_cli "))
+        self.assertNotIn("--no-llm", self.scans()[0])
         self.assertNotIn("--use-shipped-baseline", self.scans()[0])
 
     def test_refuses_to_install(self):

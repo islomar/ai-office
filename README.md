@@ -153,7 +153,11 @@ make -C ~/workspace/ai-office write-workflow REPO="$PWD"
 Never with `npx skills add`: use the gate, which scans the skill with [SkillSpector](https://github.com/NVIDIA/SkillSpector) first.
 The reasons and the limits are in [DR-15056d](decisions/DR-15056d-scan-skills-by-others-before-they-are-installed-or-used.md).
 
+In Claude Code, `/find-external-skill <need>` searches, scans the best candidates and gives me the install command.
+By hand:
+
 ```bash
+make find-skill QUERY="pull request review"    # search skills.sh
 make scan-skill SRC=owner/repo SKILL=name      # scan only: installs and approves nothing
 make install-skill SRC=owner/repo SKILL=name   # scan, then install the same copy for all my repositories
 make update-skills                             # scan new versions, then install them

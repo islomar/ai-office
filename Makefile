@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help setup check test records tasks new-task new-decision new-knowledge skills link-skills link-instructions check-my-skill-install write-workflow scan-skill install-skill update-skills review-skills skill-status skill-gate-mode lint-md
+.PHONY: help setup check test records tasks new-task new-decision new-knowledge skills link-skills link-instructions check-my-skill-install write-workflow find-skill scan-skill install-skill update-skills review-skills skill-status skill-gate-mode lint-md
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
@@ -82,6 +82,11 @@ write-workflow: ## Write the skills update workflow into a repo: make write-work
 SKILL_GATE := ./tools/ai_office/skill_gate.py
 ACCEPT := $(if $(HIGH_RISK),--accept-high-risk)
 STATIC := $(if $(NO_LLM),--no-llm)
+
+find-skill: ## Search for skills by others on skills.sh: make find-skill QUERY="pull request review"
+	@test -n "$(QUERY)" || { echo 'Usage: make find-skill QUERY="<keywords>"'; exit 1; }
+	@version=$$(uv run python -c 'from ai_office.skills import SKILLS_CLI_PINNED; print(SKILLS_CLI_PINNED)') && \
+	npx -y "skills@$$version" find "$(QUERY)"
 
 scan-skill: ## Scan a skill by someone else without installing it: make scan-skill SRC=owner/repo [SKILL=name] [REF=tag] [NO_LLM=1]
 	@test -n "$(SRC)" || { echo 'Usage: make scan-skill SRC=owner/repo [SKILL=name] [REF=tag] [NO_LLM=1]'; exit 1; }

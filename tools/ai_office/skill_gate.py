@@ -2,6 +2,7 @@
 """Scan agent skills with NVIDIA SkillSpector before they are installed or used.
 
 Usage (the Makefile has a target for each one):
+  skill_gate.py scan SOURCE [--skill NAME] [--ref REF]      scan a skill, without installing or approving it
   skill_gate.py install SOURCE [--skill NAME] [--ref REF]   scan a skill, then install that same copy
   skill_gate.py update [NAME ...]                           scan new versions, then install them
   skill_gate.py review [NAME_OR_PATH ...]                   scan and approve skills already installed
@@ -23,6 +24,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -332,6 +334,35 @@ def put_in_place(staged, name, digest):
     incoming.rename(target)
 
 
+def scan_only(args):
+    """Scan and report. It never writes the state, so nothing is approved."""
+    url = source_url(args.source)
+    with tempfile.TemporaryDirectory(prefix="skill-gate-") as work:
+        repository, staged = Path(work, "repository"), Path(work, "staged")
+        commit = download(url, args.ref, repository)
+        folder, name = find_skill(repository, args.skill)
+        check_name(name)
+        stage_skill(folder, staged)
+        # Its own label keeps the report behind an earlier approval of the same skill.
+        report, report_path = scan(staged, f"{name}.scan-only")
+    print_report(name, report, report_path)
+    score, complete = report["risk_assessment"]["score"], report["analysis_completeness"]["is_complete"]
+    if score > HIGH_RISK_ABOVE:
+        verdict = "block it, unless you pass HIGH_RISK=1"
+    elif score > AUTO_APPROVE_MAX or not complete:
+        verdict = "ask for your approval"
+    else:
+        verdict = "install it without asking"
+    print(f"\nNothing was installed or approved. install-skill would {verdict}.")
+    # Only the user's own arguments and the checked name go in a command to paste, never a path from the source.
+    command = ["make", "install-skill", f"SRC={args.source}", f"SKILL={args.skill or name}"]
+    if commit:
+        print(f"Scanned commit: {commit}")
+        command.append(f"REF={commit}")
+    print(f"To install this version: {shlex.join(command)}")
+    return 0
+
+
 def install(args):
     state = load_state()
     url = source_url(args.source)
@@ -520,12 +551,13 @@ def parse_arguments(arguments):
     commands = parser.add_subparsers(dest="command", required=True)
     high_risk = {"action": "store_true", "help": f"allow a manual approval above score {HIGH_RISK_ABOVE}"}
 
-    command = commands.add_parser("install")
-    command.add_argument("source")
-    command.add_argument("--skill", default="")
-    command.add_argument("--ref", default="")
+    for name, function in (("scan", scan_only), ("install", install)):
+        command = commands.add_parser(name)
+        command.add_argument("source")
+        command.add_argument("--skill", default="")
+        command.add_argument("--ref", default="")
+        command.set_defaults(run=function)
     command.add_argument("--accept-high-risk", **high_risk)
-    command.set_defaults(run=install)
 
     for name, function in (("update", update), ("review", review)):
         command = commands.add_parser(name)

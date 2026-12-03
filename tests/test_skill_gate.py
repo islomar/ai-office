@@ -71,6 +71,44 @@ class SkillGateTest(unittest.TestCase):
         payload.update({"tool_input": {"skill": name}} if event == "PreToolUse" else {"command_name": name})
         return self.gate("hook", stdin=json.dumps(payload))
 
+    # Scan only
+
+    def test_scan_reports_without_installing_or_approving(self):
+        source = str(self.skill(self.home / "src/demo").parent)
+        cases = {
+            "install it without asking": {"score": 20},
+            "ask for your approval": {"score": 0, "complete": False},
+            "block it": {"score": 51},
+        }
+        for verdict, plan in cases.items():
+            with self.subTest(verdict):
+                self.scanner(**plan)
+                result = self.gate("scan", source)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"install-skill would {verdict}", result.stdout)
+                self.assertFalse((self.agents / "demo").exists())
+                self.assertFalse((self.claude / "demo").is_symlink())
+                self.assertFalse((self.home / ".local/state/skill-gate/state.json").exists())
+        self.scanner(score=0)
+        self.assertEqual(self.gate("install", source).returncode, 0)
+        self.assertEqual(len(self.scans()), len(cases) + 1)
+
+    def test_scan_fails_without_a_usable_report(self):
+        source = self.skill(self.home / "src/demo").parent
+        self.scanner(score=0, report=False)
+        result = self.gate("scan", str(source))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("BLOCKED", result.stderr)
+
+    def test_scan_prints_the_commit_to_install(self):
+        source = self.skill(self.home / "src/demo").parent
+        git = ["git", "-C", str(source), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+        for arguments in (["init", "-q"], ["add", "."], ["commit", "-qm", "x"]):
+            subprocess.run([*git, *arguments], env=self.env, check=True)
+        commit = subprocess.run([*git, "rev-parse", "HEAD"], env=self.env, capture_output=True, text=True).stdout.strip()
+        self.assertIn(f"SKILL=demo REF={commit}", self.gate("scan", str(source)).stdout)
+        self.assertEqual(self.gate("install", str(source), "--skill", "demo", "--ref", commit).returncode, 0)
+
     # Install
 
     def test_installs_a_low_risk_skill_and_the_hook_accepts_it(self):

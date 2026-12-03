@@ -154,6 +154,7 @@ Never with `npx skills add`: use the gate, which scans the skill with [SkillSpec
 The reasons and the limits are in [DR-15056d](decisions/DR-15056d-scan-skills-by-others-before-they-are-installed-or-used.md).
 
 ```bash
+make scan-skill SRC=owner/repo SKILL=name      # scan only: installs and approves nothing
 make install-skill SRC=owner/repo SKILL=name   # scan, then install the same copy for all my repositories
 make update-skills                             # scan new versions, then install them
 make review-skills                             # scan and approve skills that are already installed

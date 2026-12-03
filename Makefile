@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help setup check test records tasks new-task new-decision new-knowledge skills link-skills link-instructions check-my-skill-install write-workflow install-skill update-skills review-skills skill-status skill-gate-mode lint-md
+.PHONY: help setup check test records tasks new-task new-decision new-knowledge skills link-skills link-instructions check-my-skill-install write-workflow scan-skill install-skill update-skills review-skills skill-status skill-gate-mode lint-md
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
@@ -81,6 +81,10 @@ write-workflow: ## Write the skills update workflow into a repo: make write-work
 # Skills written by others go through a SkillSpector scan before they are installed or used.
 SKILL_GATE := ./tools/ai_office/skill_gate.py
 ACCEPT := $(if $(HIGH_RISK),--accept-high-risk)
+
+scan-skill: ## Scan a skill by someone else without installing it: make scan-skill SRC=owner/repo [SKILL=name] [REF=tag]
+	@test -n "$(SRC)" || { echo 'Usage: make scan-skill SRC=owner/repo [SKILL=name] [REF=tag]'; exit 1; }
+	@$(SKILL_GATE) scan "$(SRC)" --skill "$(SKILL)" --ref "$(REF)"
 
 install-skill: ## Scan a skill by someone else, then install it: make install-skill SRC=owner/repo [SKILL=name] [REF=tag] [HIGH_RISK=1]
 	@test -n "$(SRC)" || { echo 'Usage: make install-skill SRC=owner/repo [SKILL=name] [REF=tag] [HIGH_RISK=1]'; exit 1; }

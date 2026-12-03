@@ -143,7 +143,7 @@ It does not commit: review the files, then `/commit-and-push` or commit by hand.
 Without Claude Code, the same steps by hand:
 
 ```bash
-make -C ~/workspace/ai-office install-plan SKILL=<name> REPO="$PWD"   # checks and prints the command
+make -C ~/workspace/ai-office check-my-skill-install SKILL=<name> REPO="$PWD"   # checks and prints the command
 npx -y skills@1.8.1 add islomar/ai-office --skill <name> -a claude-code -a opencode -y
 make -C ~/workspace/ai-office write-workflow REPO="$PWD"
 ```
@@ -225,7 +225,7 @@ Each command prints the new file. Open it and fill the sections its folder READM
 | `npx -y skills@...` asks for permission | The allow rule in `~/.claude/settings.json` does not match the pinned version |
 | Claude Code says `Skill gate: ... is new or changed` | Run the `make review-skills` command it prints, in a terminal |
 | `make check` fails | Read the file and line it prints. Records need the front matter their folder README lists |
-| The update workflow never opens a pull request | In the repository: Settings, Actions, General, allow GitHub Actions to create pull requests. `install-plan` prints the command |
+| The update workflow never opens a pull request | In the repository: Settings, Actions, General, allow GitHub Actions to create pull requests. `check-my-skill-install` prints the command |
 
 ## License
 

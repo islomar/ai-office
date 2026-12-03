@@ -1,9 +1,9 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help setup check test records tasks new-task new-decision new-knowledge skills link-skills link-instructions install-plan write-workflow install-skill update-skills review-skills skill-status skill-gate-mode lint-md
+.PHONY: help setup check test records tasks new-task new-decision new-knowledge skills link-skills link-instructions check-my-skill-install write-workflow install-skill update-skills review-skills skill-status skill-gate-mode lint-md
 
 help: ## List targets
-	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
 
 setup: ## Install Python dependencies with uv and turn on the pre-commit hook
 	uv sync
@@ -70,9 +70,9 @@ link-instructions: ## Point every agent's global rules file at instructions/
 	done
 
 # Both run in the target repository: the commands read and write the current directory.
-install-plan: ## Check a skill can be installed in a repo: make install-plan SKILL=<name> REPO=<path> [AGENTS="claude-code opencode"]
-	@test -n "$(SKILL)" -a -n "$(REPO)" || { echo 'Usage: make install-plan SKILL=<name> REPO=<path>'; exit 1; }
-	cd "$(REPO)" && uv run --project "$(CURDIR)" ai-office install-plan "$(SKILL)" $(foreach agent,$(AGENTS),--agent $(agent))
+check-my-skill-install: ## Check one of my skills can be installed in a repo, and print the command: make check-my-skill-install SKILL=<name> REPO=<path> [AGENTS="claude-code opencode"]
+	@test -n "$(SKILL)" -a -n "$(REPO)" || { echo 'Usage: make check-my-skill-install SKILL=<name> REPO=<path>'; exit 1; }
+	cd "$(REPO)" && uv run --project "$(CURDIR)" ai-office check-my-skill-install "$(SKILL)" $(foreach agent,$(AGENTS),--agent $(agent))
 
 write-workflow: ## Write the skills update workflow into a repo: make write-workflow REPO=<path>
 	@test -n "$(REPO)" || { echo 'Usage: make write-workflow REPO=<path>'; exit 1; }

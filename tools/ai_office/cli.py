@@ -35,20 +35,20 @@ def main(argv: list[str] | None = None) -> int:
     listing = commands.add_parser("list-skills", help="list the skills in skills/")
     listing.add_argument("--repo", type=Path, default=Path.cwd(), help="mark the skills installed in this repository")
 
-    plan = commands.add_parser("install-plan", help="check a skill can be installed and print the command")
+    plan = commands.add_parser("check-my-skill-install", help="check a skill can be installed and print the command")
     plan.add_argument("name")
     plan.add_argument("--agent", action="append", help="target agent (repeatable), default claude-code and opencode")
 
     commands.add_parser("write-workflow", help="write the skills update workflow into the current repository")
 
     args = parser.parse_args(argv)
-    tool_commands = ("list-skills", "install-plan", "write-workflow")
+    tool_commands = ("list-skills", "check-my-skill-install", "write-workflow")
     root = Path(__file__).resolve().parents[2] if args.command in tool_commands else find_root(Path.cwd())
 
     if args.command == "list-skills":
         return list_skills(root, args.repo.resolve())
-    if args.command == "install-plan":
-        return install_plan(root, args.name, tuple(args.agent or skills.DEFAULT_AGENTS))
+    if args.command == "check-my-skill-install":
+        return check_my_skill_install(root, args.name, tuple(args.agent or skills.DEFAULT_AGENTS))
     if args.command == "write-workflow":
         print(f"wrote {skills.write_workflow(root, Path.cwd())}")
         return 0
@@ -88,7 +88,7 @@ def list_skills(root: Path, repo: Path) -> int:
     return 0
 
 
-def install_plan(root: Path, name: str, agents: tuple[str, ...]) -> int:
+def check_my_skill_install(root: Path, name: str, agents: tuple[str, ...]) -> int:
     """Print the checks and, when they pass, the exact command; exit 1 when a check blocks it."""
     blocked = False
     if name not in {s.name for s in skills.list_skills(root)}:

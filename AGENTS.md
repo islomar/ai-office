@@ -49,9 +49,9 @@ My repos live in `~/workspace/`. If one is missing, clone it to the path shown.
 A session started here does not load another repo's `CLAUDE.md`, hooks or settings.
 Start a session inside a repo before you change it.
 
-- corporate-hotel-booking-software-factory (a hotel booking kata built by AI agents, with outside-in TDD and trunk-based delivery):
-  `~/workspace/corporate-hotel-booking-software-factory`.
-  Clone from `git@github.com:islomar/corporate-hotel-booking-software-factory.git` if missing.
+- corporate-hotel-booking (a hotel booking kata built by an AI-agent software garden, with outside-in TDD and trunk-based delivery):
+  `~/workspace/corporate-hotel-booking`.
+  Clone from `git@github.com:islomar-software-garden/corporate-hotel-booking.git` if missing.
   Read its `CLAUDE.md` first. Commit, push and open PRs only through `factory/bin/as-agent`.
 - dotfiles (machine config, the public `TODO.md`, the Markdown lint scripts and the Vale vocabulary):
   `~/workspace/dotfiles`, linked as `~/.dotfiles`. Clone from `git@github.com:islomar/dotfiles.git` if missing.

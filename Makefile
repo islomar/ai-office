@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help setup check test records tasks new-task new-decision new-knowledge skills link-skills link-instructions check-my-skill-install write-workflow find-skill scan-skill install-skill update-skills review-skills review-plugins skill-status skill-gate-mode plugin-gate-mode lint-md
+.PHONY: help setup check test records tasks new-task new-decision new-knowledge skills link-skills link-instructions check-my-skill-install write-workflow find-skill scan-skill install-skill update-skills review-skills review-plugins skill-status skill-gate-mode plugin-gate-mode analyze-session lint-md
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
@@ -119,6 +119,9 @@ skill-gate-mode: ## Show or set what Claude Code does with an unapproved skill: 
 
 plugin-gate-mode: ## Show or set what Claude Code does with an unapproved plugin skill: [MODE=warn|block]
 	@$(SKILL_GATE) mode --plugins $(MODE)
+
+analyze-session: ## List what ran in an agent session of REPO: [SESSION=id-or-path] (default: newest finished) [LIST=1]
+	@uv run --project "$(CURDIR)" ai-office analyze-session --repo "$(or $(REPO),$(CURDIR))" $(if $(SESSION),--session "$(SESSION)") $(if $(LIST),--list)
 
 # Lints only changed files: Vale on the whole repository can pass the 2-minute command limit.
 lint-md: ## Lint the changed and new Markdown files (or FILES="a.md b.md")

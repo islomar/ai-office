@@ -1,7 +1,7 @@
 ---
 id: T-35e30a
 title: Build a session analysis tool and skill
-status: open
+status: done
 created: 2026-11-16
 ---
 
@@ -44,3 +44,9 @@ Candidates reviewed on 2026-11-16:
 
 - 2026-11-16: Task created after reviewing existing skills.
 - 2026-11-20: `~/workspace/dotfiles/scripts/claude-session-export` already turns a transcript into Markdown. Reuse it or build on it.
+- 2026-12-09: built `tools/ai_office/session.py`, `make analyze-session` and the `analyze-session` skill, with one reader per agent
+  (Claude Code only). It read all 326 local transcripts without a shape error. It also reports the slowest run of each hook
+  and the skills listed without a description. `retro` and `ce-retro` judge the conversation, but list neither hooks nor skills.
+  Left: run `/analyze-session` on a real session and check its proposals.
+- 2026-12-09: ran `/analyze-session` on a real session. It found four fixes, all applied: the RTK hook against auto mode,
+  file names with spaces in the `commit-and-push` lint, a skipped pending-work step, and Stop hooks named by command.

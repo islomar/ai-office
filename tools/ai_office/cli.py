@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import os
 import shlex
 import sys
 from pathlib import Path
 
-from ai_office import records, skills
+from ai_office import records, session, skills
 
 CLAUDE_SETTINGS = Path.home() / ".claude" / "settings.json"
 
@@ -41,8 +42,14 @@ def main(argv: list[str] | None = None) -> int:
 
     commands.add_parser("write-workflow", help="write the skills update workflow into the current repository")
 
+    analyze = commands.add_parser("analyze-session", help="list what ran in one agent session")
+    analyze.add_argument("--session", default="", help="a session id or transcript path; default: the newest finished one")
+    analyze.add_argument("--repo", type=Path, default=Path.cwd(), help="the project the session ran in")
+    analyze.add_argument("--agent", default="claude-code", choices=sorted(session.READERS))
+    analyze.add_argument("--list", action="store_true", help="list the finished sessions of the project instead")
+
     args = parser.parse_args(argv)
-    tool_commands = ("list-skills", "check-my-skill-install", "write-workflow")
+    tool_commands = ("list-skills", "check-my-skill-install", "write-workflow", "analyze-session")
     root = Path(__file__).resolve().parents[2] if args.command in tool_commands else find_root(Path.cwd())
 
     if args.command == "list-skills":
@@ -52,6 +59,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "write-workflow":
         print(f"wrote {skills.write_workflow(root, Path.cwd())}")
         return 0
+
+    if args.command == "analyze-session":
+        return analyze_session(args)
 
     if args.command == "list-tasks":
         return list_tasks(root)
@@ -68,6 +78,24 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ai-office check: {len(problems)} problem(s)", file=sys.stderr)
         return 1
     print("ai-office check: ok")
+    return 0
+
+
+def analyze_session(args: argparse.Namespace) -> int:
+    """The running session is never picked by default: its transcript is still being written."""
+    current = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    repo = args.repo.resolve()
+    if args.list:
+        print(session.format_sessions(session.sessions(repo, current), limit=15))
+        return 0
+    try:
+        path = session.find_transcript(args.session, repo, current)
+        report = session.READERS[args.agent]().read(path)
+    except (FileNotFoundError, session.ShapeError) as error:
+        print(f"analyze-session: {error}", file=sys.stderr)
+        return 1
+    session.typed_skills(report, session.skill_names_seen(path))
+    print(session.format_report(report))
     return 0
 
 

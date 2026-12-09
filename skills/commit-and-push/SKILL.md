@@ -31,14 +31,16 @@ They belong in the private repository, not in a public commit.
 
 ## 3. Lint the changed Markdown
 
-Run the shared checker only on the changed Markdown files:
+Run the shared checker only on the changed and untracked Markdown files.
+The `-z` and `-0` options keep file names with spaces whole:
 
 ```bash
-git diff --name-only --diff-filter=ACMRT HEAD -- '*.md' '*.markdown' \
-  | xargs -r ~/.dotfiles/scripts/check-markdown.sh
+{ git diff -z --name-only --diff-filter=ACMRT HEAD -- '*.md' '*.markdown'
+  git ls-files -z --others --exclude-standard -- '*.md' '*.markdown'; } \
+  | xargs -0 -r ~/.dotfiles/scripts/check-markdown.sh
 ```
 
-Also pass the untracked Markdown files you will commit.
+Drop from the list any untracked file you will not commit.
 Never run it without paths in a large repository: Vale on every file can pass the 2-minute command limit.
 If the list is long, run it with `run_in_background`.
 
@@ -58,10 +60,14 @@ Rerun the checker until rumdl reports no issues.
 
 ## 4. Update pending work
 
-If the work closes a task in `~/.dotfiles/TODO.md` or `~/workspace/dotfiles-private/TODO.md`, tick it and move it to Done in each file where it appears.
-Read both files from disk first.
-Don't rely on what you remember from earlier in the session.
-If you changed the private file, commit it on `main` of its repository and push.
+Do not skip this step: the report in step 7 must say what it found.
+
+- In `~/workspace/ai-office`, run `make tasks`.
+  If the work closes a task there, set its status to `validating` and add a line to its log.
+- Everywhere else, read `~/.dotfiles/TODO.md` and `~/workspace/dotfiles-private/TODO.md` from disk.
+  Don't rely on what you remember from earlier in the session.
+  If the work closes an entry, tick it and move it to Done in each file where it appears.
+  If you changed the private file, commit it on `main` of its repository and push.
 
 ## 5. Commit
 
@@ -86,3 +92,4 @@ Never use `--no-verify` unless the user says yes to it for this push.
 
 Finish with a table: file, issues fixed, vocabulary added, warnings left.
 Then list the commit SHAs and the push result.
+End with a line `Pending work:` naming each task or entry you closed, or `none found`.

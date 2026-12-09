@@ -1,6 +1,7 @@
 ---
 name: find-external-skill
 description: Find a skill by someone else, vet it with the skill gate and hand over the install command. Use when the user asks to find, compare or recommend an agent skill for a task, or says /find-external-skill.
+disable-model-invocation: true
 argument-hint: "<what the skill should do>"
 ---
 

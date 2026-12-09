@@ -36,12 +36,18 @@ skills: ## List the skills in skills/, marking those installed in REPO (default:
 	@uv run --project "$(CURDIR)" ai-office list-skills --repo "$(or $(REPO),$(CURDIR))"
 
 # Make every skill in skills/ available to Claude Code in all repositories on this machine.
-link-skills: ## Link every skill in skills/ into ~/.claude/skills
-	mkdir -p "$(HOME)/.claude/skills"
-	for dir in "$(CURDIR)"/skills/*/; do \
-		[ -d "$$dir" ] || continue; \
-		ln -sfn "$${dir%/}" "$(HOME)/.claude/skills/$$(basename "$$dir")"; \
-		echo "linked $$(basename "$$dir")"; \
+# ~/.claude/skills: Claude Code. ~/.agents/skills: OpenCode, Gemini CLI, GitHub Copilot CLI and Codex.
+# ~/.junie/skills: Junie.
+SKILL_LINK_DIRS ?= $(HOME)/.claude/skills $(HOME)/.agents/skills $(HOME)/.junie/skills
+
+link-skills: ## Link every skill in skills/ into the global skill folder of each agent (SKILL_LINK_DIRS)
+	for target in $(SKILL_LINK_DIRS); do \
+		mkdir -p "$$target"; \
+		for dir in "$(CURDIR)"/skills/*/; do \
+			[ -d "$$dir" ] || continue; \
+			ln -sfn "$${dir%/}" "$$target/$$(basename "$$dir")"; \
+			echo "linked $$(basename "$$dir") into $$target"; \
+		done; \
 	done
 
 # Point every agent's global instructions file at instructions/.

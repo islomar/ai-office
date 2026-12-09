@@ -1,13 +1,14 @@
 ---
 name: install-my-skill
 description: Install one skill from ~/workspace/ai-office into the current repository, committed with a lock file, through the skills CLI at a pinned version, plus a weekly workflow that opens a pull request when the skill changes. Use when the user says /install-my-skill <name> or asks to add one of their skills to this repository.
+disable-model-invocation: true
 argument-hint: "<skill-name> [agent ...]"
 ---
 
 # Install my skill
 
 Input: a skill name, and optionally agents (default `claude-code` and `opencode`).
-Without a name, run `/list-my-skills` and ask which one.
+Without a name, run `make -s -C ~/workspace/ai-office skills REPO="$PWD"`, show the list and ask which one.
 
 ## 1. Plan
 

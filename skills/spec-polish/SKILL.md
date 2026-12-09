@@ -1,16 +1,30 @@
 ---
 name: spec-polish
-description: Condense a markdown spec and strip AI-writing tells
+description: Condense a Markdown spec or doc and strip AI-writing tells, keeping every decision. Use when the user asks to polish, condense, tighten or de-AI a spec, or says /spec-polish.
+argument-hint: "<file.md>"
 ---
 
-<!-- START doctoc generated TOC please keep comment here to allow auto update -->
-<!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
-<!-- END doctoc generated TOC please keep comment here to allow auto update -->
+# Polish a spec
 
-Given the markdown file I name:
+Input: one Markdown file. Without one, ask which file.
 
-1. Condense: remove restatement, merge redundant sections, keep every decision.
-2. Strip AI-writing failure modes: filler adjectives, "not just X but Y", em-dash padding, hedging, summary paragraphs
-   that add nothing.
-3. Regenerate the table of contents with doctoc if one exists.
-4. Show me a diff summary of what was cut before writing.
+## 1. Read
+
+Read the whole file. List its decisions, requirements and open questions: none of them may be lost.
+
+## 2. Draft the cuts
+
+- Remove restatement and summary paragraphs that add nothing.
+- Merge sections that say the same thing.
+- Strip AI-writing tells: filler adjectives, "not just X but Y", em-dash padding, hedging.
+- Prefer concrete nouns and short declarative sentences.
+
+## 3. Gate
+
+Show a summary of what you would cut or merge, section by section, and confirm the list from step 1 survives.
+Wait for the user's yes before writing.
+
+## 4. Write
+
+Apply the cuts. If the file has a doctoc table of contents, regenerate it with `~/.dotfiles/scripts/generate-markdown-toc.sh <file>`.
+Then run the Markdown checker on the file: `~/.dotfiles/scripts/check-markdown.sh <file>`.

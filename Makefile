@@ -109,7 +109,7 @@ review-skills: ## Scan and approve skills already installed: [SKILL=name-or-path
 	@$(SKILL_GATE) review $(if $(SKILL),"$(SKILL)") $(STATIC) $(ACCEPT)
 
 review-plugins: ## Scan and approve the skills of plugins: [PLUGIN=name] (default: plugins on in user settings) [NO_LLM=1] [HIGH_RISK=1]
-	@$(SKILL_GATE) review --plugins $(PLUGIN) $(STATIC) $(ACCEPT)
+	@$(SKILL_GATE) review --plugins $(if $(PLUGIN),"$(PLUGIN)") $(STATIC) $(ACCEPT)
 
 skill-status: ## List the installed skills and their approval
 	@$(SKILL_GATE) status

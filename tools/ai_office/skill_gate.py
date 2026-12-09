@@ -600,10 +600,13 @@ def installed_plugins():
 
 
 def plugin_skills(plugin_root):
-    """The skill folders of one plugin: the paths its manifest lists, or its skills/ folder."""
+    """The skill folders of one plugin: its skills/ folder and every path its manifest lists.
+
+    Both count, so a skill cannot avoid the check by sitting where the gate does not look.
+    """
     manifest = plugin_root / ".claude-plugin/plugin.json"
     listed = json.loads(manifest.read_text()).get("skills") if manifest.is_file() else None
-    paths = [listed] if isinstance(listed, str) else listed or ["skills"]
+    paths = ["skills", *([listed] if isinstance(listed, str) else listed or [])]
     folders = set()
     for entry in paths:
         path = (plugin_root / entry).resolve()
@@ -613,6 +616,11 @@ def plugin_skills(plugin_root):
     return sorted(folders)
 
 
+def plugin_roots(plugin):
+    """The install folders of a plugin, in any scope."""
+    return [root for installed, root in installed_plugins() if installed == plugin and root.is_dir()]
+
+
 def plugin_skill_folders(command):
     """Every installed folder of a plugin skill such as "plugin:skill". Other commands return nothing."""
     plugin, _, name = command.lstrip("/").rpartition(":")
@@ -620,11 +628,16 @@ def plugin_skill_folders(command):
         return []
     return sorted(
         folder
-        for installed, root in installed_plugins()
-        if installed == plugin and root.is_dir()
+        for root in plugin_roots(plugin)
         for folder in plugin_skills(root)
         if name.lower() in (folder.name.lower(), declared_name(folder).lower())
     )
+
+
+def is_plugin_command(command):
+    """True for a Markdown command in a plugin's commands/ folder: the gate does not cover those."""
+    plugin, _, name = command.lstrip("/").rpartition(":")
+    return any(path.stem == name for root in plugin_roots(plugin) for path in (root / "commands").rglob("*.md"))
 
 
 def enabled_plugins():
@@ -670,32 +683,47 @@ def skill_folders(command, directories):
 
 
 def unapproved_message(payload, state):
-    """Returns (message, mode) for an unapproved skill, or None when the skill may run."""
+    """Returns (message, mode) for an unapproved skill, or None when the skill may run.
+
+    Project and personal skills and plugin skills are both checked. The mode is block
+    when a rejected kind is in block mode.
+    """
     if payload["hook_event_name"] == "PreToolUse":
         command = payload["tool_input"]["skill"]
     else:
         command = payload["command_name"]
     directories = {Path(d).resolve() for d in (payload.get("cwd"), os.environ.get("CLAUDE_PROJECT_DIR")) if d}
+    problems, modes = [], []
     rejected = [folder for folder in skill_folders(command, directories) if not is_approved(folder, state)]
     if rejected:
-        approve = f"make -C ~/workspace/ai-office review-skills SKILL='{printable(rejected[0])}'"
-        current_mode = state["mode"]
-    else:
-        plugin = command.lstrip("/").rpartition(":")[0]
-        approve = f"make -C ~/workspace/ai-office review-plugins PLUGIN='{printable(plugin)}'"
-        current_mode = state["plugin_mode"]
-        try:
-            rejected = [folder for folder in plugin_skill_folders(command) if not is_approved(folder, state)]
-        except Exception as error:  # noqa: BLE001 - a broken plugin record follows the plugin mode, not block
-            return f"Skill gate failed on plugin {printable(plugin)}: {type(error).__name__}: {printable(error)}", current_mode
-    if not rejected:
+        folders = ", ".join(printable(folder) for folder in rejected)
+        problems.append(
+            f"{printable(command)} is new or changed since its approval ({folders}). The user can scan and approve it in a terminal: "
+            f"make -C ~/workspace/ai-office review-skills SKILL={shlex.quote(printable(rejected[0]))}"
+        )
+        modes.append(state["mode"])
+    plugin = command.lstrip("/").rpartition(":")[0]
+    review = f"make -C ~/workspace/ai-office review-plugins PLUGIN={shlex.quote(printable(plugin))}"
+    try:
+        if plugin and plugin_roots(plugin):
+            found = plugin_skill_folders(command)
+            rejected = [folder for folder in found if not is_approved(folder, state)]
+            if rejected:
+                folders = ", ".join(printable(folder) for folder in rejected)
+                problems.append(
+                    f"{printable(command)} is new or changed since its approval ({folders}). "
+                    f"The user can scan and approve it in a terminal: {review}"
+                )
+                modes.append(state["plugin_mode"])
+            elif not found and not is_plugin_command(command):
+                problems.append(f"{printable(command)} is not a skill or command that the gate can find in plugin {printable(plugin)}.")
+                modes.append(state["plugin_mode"])
+    except Exception as error:  # noqa: BLE001 - a broken plugin record follows the plugin mode, not block
+        problems.append(f"Skill gate failed on plugin {printable(plugin)}: {type(error).__name__}: {printable(error)}")
+        modes.append(state["plugin_mode"])
+    if not problems:
         return None
-    folders = ", ".join(printable(folder) for folder in rejected)
-    message = (
-        f"Skill gate: {printable(command)} is new or changed since its approval ({folders}). "
-        f"The user can scan and approve it in a terminal: {approve}"
-    )
-    return message, current_mode
+    return "Skill gate: " + " ".join(problems), "block" if "block" in modes else "warn"
 
 
 def hook(_args):

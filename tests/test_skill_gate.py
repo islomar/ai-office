@@ -369,7 +369,7 @@ class SkillGateTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         message = json.loads(result.stdout)["systemMessage"]
         self.assertIn("tools:demo is new or changed", message)
-        self.assertIn("review-plugins PLUGIN='tools'", message)
+        self.assertIn("review-plugins PLUGIN=tools", message)
         self.assertEqual(self.gate("mode", "--plugins", "block").returncode, 0)
         self.assertEqual(self.hook("tools:demo", "UserPromptExpansion").returncode, 2)
         self.assertIn("Hook mode: block", self.gate("mode").stdout)
@@ -393,14 +393,33 @@ class SkillGateTest(unittest.TestCase):
         (root / "skills/demo/run.sh").write_text("echo hi")
         self.assertEqual(self.hook("tools:demo").returncode, 2)
 
-    def test_the_manifest_decides_which_folders_are_plugin_skills(self):
-        root = self.plugin("tools", skills=("demo", "draft"), listed=["./skills/demo"])
-        self.assertEqual(self.gate("review", "--plugins").returncode, 0)
-        self.assertEqual(len(self.scans()), 1)
-        self.assertNotIn("draft", self.gate("status").stdout)
-        (root / ".claude-plugin/plugin.json").write_text(json.dumps({"skills": ["../../elsewhere"]}))
+    def test_plugin_skills_are_the_skills_folder_and_the_paths_the_manifest_adds(self):
+        root = self.plugin("tools", skills=("demo",), listed=["./extra/more"])
+        self.skill(root / "extra/more", name="more", text="tools more")
         self.assertEqual(self.gate("mode", "--plugins", "block").returncode, 0)
         self.assertEqual(self.hook("tools:demo").returncode, 2)
+        self.assertEqual(self.hook("tools:more").returncode, 2)
+        self.assertEqual(self.gate("review", "--plugins").returncode, 0)
+        self.assertEqual(len(self.scans()), 2)
+        self.assertEqual(self.hook("tools:more").returncode, 0)
+
+    def test_an_unknown_name_in_an_installed_plugin_is_reported_but_its_commands_are_not(self):
+        root = self.plugin("tools")
+        (root / "commands").mkdir()
+        (root / "commands/run.md").write_text("Run it")
+        self.assertEqual(self.gate("mode", "--plugins", "block").returncode, 0)
+        result = self.hook("tools:hidden")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("not a skill or command that the gate can find", result.stderr)
+        self.assertEqual(self.hook("tools:run").returncode, 0)
+        self.assertEqual(self.hook("other-plugin:anything").returncode, 0)
+
+    def test_the_strictest_mode_of_the_rejected_kinds_applies(self):
+        self.plugin("tools")
+        self.skill(self.home / "project/tools/.claude/skills/demo", text="nested")
+        self.assertEqual(self.gate("mode", "warn", answers="").returncode, 0)
+        self.assertEqual(self.gate("mode", "--plugins", "block").returncode, 0)
+        self.assertEqual(self.hook("tools:demo", cwd=self.home / "project").returncode, 2)
 
     def test_a_broken_plugin_record_follows_the_plugin_mode_and_spares_other_skills(self):
         own = self.skill(self.home / "workspace/ai-office/skills/demo")

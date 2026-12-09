@@ -18,7 +18,9 @@ Blocking them all at once would stop the skills I use every day.
 
 - The hook resolves `plugin:skill` through `~/.claude/plugins/installed_plugins.json`
   to the skill folders of every install of that plugin, in any scope.
-  A plugin's skills are the paths its manifest lists, or its `skills/` folder.
+  A plugin's skills are its `skills/` folder and every path its manifest adds, so a skill cannot sit where the gate does not look.
+- A name the gate cannot find in an installed plugin, as a skill or as a command in `commands/`, is reported in the plugin mode.
+- The hook checks standalone and plugin skills both, and blocks when a rejected kind is in block mode.
 - An approval is the same hash of the skill folder as for other skills. A plugin update changes the folder and cancels it.
 - Plugin skills have their own hook mode. It starts in `warn`: the skill runs and the session shows the warning.
   `make plugin-gate-mode MODE=block` switches it, after `make review-plugins` has approved the plugins I use.

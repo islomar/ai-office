@@ -1,7 +1,7 @@
 ---
 id: T-49e7d7
 title: Finish the rollout of the skill gate
-status: open
+status: doing
 created: 2026-12-02
 ---
 
@@ -26,3 +26,8 @@ Hypothesis: with the gate from DR-15056d in block mode, no skill by someone else
   A new scan of the automatic ones found nothing malicious.
 - 2026-12-03: added `scan-skill`, `find-skill` and the `find-external-skill` skill.
 - Left: step 4, decide whether to cover plugins.
+- 2026-12-09: step 4 analysed. A hook can gate plugin skills, but not plugin hooks, agents or MCP servers, which run without the `Skill` tool.
+  Auto-update is off by default for third-party marketplaces; it is on for `claude-plugins-official` and `anthropic-plugin-directory`,
+  which carry plugins by other authors. Design waiting for my decision.
+- 2026-12-09: plugin skills gated in warn mode (DR-1583ba). Left: run `make review-plugins` in a terminal,
+  then `make plugin-gate-mode MODE=block` once the plugins I use are reviewed.

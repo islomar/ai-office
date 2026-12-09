@@ -6,11 +6,14 @@ Usage (the Makefile has a target for each one):
   skill_gate.py install SOURCE [--skill NAME] [--ref REF]   scan a skill, then install that same copy
   skill_gate.py update [NAME ...]                           scan new versions, then install them
   skill_gate.py review [NAME_OR_PATH ...]                   scan and approve skills already installed
+  skill_gate.py review --plugins [PLUGIN ...]               scan and approve the skills of installed plugins
   skill_gate.py status                                      list installed skills and their approval
-  skill_gate.py mode [warn|block]                           show or change what the hook does
+  skill_gate.py mode [--plugins] [warn|block]               show or change what the hook does
   skill_gate.py hook                                        Claude Code hook: reads the payload on stdin
 
 An approval is the hash of a skill folder. Any change to the folder cancels it.
+Plugin skills have their own mode, so they can warn while the other skills block.
+The gate sees plugin skills only: plugin hooks, agents and MCP servers run without the Skill tool.
 The hook only compares hashes. It never scans, so it stays fast.
 Scans use the LLM of the local Claude login, so file contents go to Anthropic.
 When the LLM fails, the static scan decides, and a person has to approve the skill.
@@ -50,6 +53,9 @@ HOME = Path.home()
 AGENTS_SKILLS = HOME / ".agents/skills"
 CLAUDE_SKILLS = HOME / ".claude/skills"
 SKILLS_CLI_LOCK = HOME / ".agents/.skill-lock.json"
+INSTALLED_PLUGINS = HOME / ".claude/plugins/installed_plugins.json"
+USER_SETTINGS = HOME / ".claude/settings.json"
+MODES = ("warn", "block")
 # The user's own skills. They are trusted without a scan.
 TRUSTED_SKILLS = HOME / "workspace/ai-office/skills"
 STATE_DIR = HOME / ".local/state/skill-gate"
@@ -64,11 +70,11 @@ class GateError(Exception):
 
 
 def load_state():
-    """A missing file means no approvals and block mode. A corrupt file raises."""
-    state = {"mode": "block", "approved": {}, "sources": {}}
+    """A missing file means no approvals, block mode for skills and warn mode for plugin skills. A corrupt file raises."""
+    state = {"mode": "block", "plugin_mode": "warn", "approved": {}, "sources": {}}
     if STATE_FILE.exists():
         state.update(json.loads(STATE_FILE.read_text()))
-    if state["mode"] not in ("warn", "block"):
+    if state["mode"] not in MODES or state["plugin_mode"] not in MODES:
         raise GateError(f"unknown mode in {STATE_FILE}")
     return state
 
@@ -512,13 +518,20 @@ def installed_skills():
 
 def review(args):
     state = load_state()
+    if args.plugins:
+        return approve_all(plugin_skill_list(args.names), state, args)
     skills = installed_skills()
-    failed = False
     if args.names:
         # A skill can have two separate copies, one in each folder: review both.
         wanted = [[skill for skill in skills if skill[1] == n] for n in args.names]
         paths = [[(Path(n).expanduser().resolve(), Path(n).name)] for n in args.names]
         skills = [skill for found, path in zip(wanted, paths) for skill in found or path]
+    return approve_all(skills, state, args)
+
+
+def approve_all(skills, state, args):
+    """Scans and approves each (folder, name). Returns 1 when one of them is not approved."""
+    failed = False
     for folder, name in skills:
         try:
             if not (folder / "SKILL.md").is_file():
@@ -542,24 +555,95 @@ def status(_args):
     state = load_state()
     print(f"Hook mode: {state['mode']}")
     for folder, name in installed_skills():
-        if is_trusted(folder):
-            result = "trusted (own skill)"
-        else:
-            approval = state["approved"].get(hash_skill(folder))
-            result = f"approved, score {approval['score']}, {approval['reason']}" if approval else "NOT APPROVED"
-        print(f"  {name:<22} {result}")
+        print(f"  {name:<22} {approval_text(folder, state)}")
+    print(f"Hook mode for plugin skills: {state['plugin_mode']}")
+    enabled = enabled_plugins()
+    for folder, name in plugin_skill_list(sorted({plugin for plugin, _ in installed_plugins()})):
+        note = "" if name.partition(":")[0] in enabled else " (plugin off in user settings)"
+        print(f"  {name:<40} {approval_text(folder, state)}{note}")
     return 0
+
+
+def approval_text(folder, state):
+    if is_trusted(folder):
+        return "trusted (own skill)"
+    approval = state["approved"].get(hash_skill(folder))
+    return f"approved, score {approval['score']}, {approval['reason']}" if approval else "NOT APPROVED"
 
 
 def mode(args):
     state = load_state()
-    if args.value and args.value != state["mode"]:
+    key, label = ("plugin_mode", "Hook mode for plugin skills") if args.plugins else ("mode", "Hook mode")
+    if args.value and args.value != state[key]:
         if args.value == "warn" and STATE_FILE.exists() and not sys.stdin.isatty():
             raise GateError("only a person at a terminal can turn blocking off")
-        state["mode"] = args.value
+        state[key] = args.value
         save_state(state)
-    print(f"Hook mode: {state['mode']}")
+    print(f"{label}: {state[key]}")
     return 0
+
+
+# --- Plugins ---------------------------------------------------------------
+
+
+def installed_plugins():
+    """(plugin name, install folder) for every install that Claude Code records, in any scope."""
+    if not INSTALLED_PLUGINS.exists():
+        return []
+    plugins = json.loads(INSTALLED_PLUGINS.read_text()).get("plugins", {})
+    return sorted(
+        (key.partition("@")[0], Path(entry["installPath"]))
+        for key, entries in plugins.items()
+        for entry in entries
+        if entry.get("installPath")
+    )
+
+
+def plugin_skills(plugin_root):
+    """The skill folders of one plugin: the paths its manifest lists, or its skills/ folder."""
+    manifest = plugin_root / ".claude-plugin/plugin.json"
+    listed = json.loads(manifest.read_text()).get("skills") if manifest.is_file() else None
+    paths = [listed] if isinstance(listed, str) else listed or ["skills"]
+    folders = set()
+    for entry in paths:
+        path = (plugin_root / entry).resolve()
+        if not path.is_relative_to(plugin_root.resolve()):
+            raise GateError(f"{plugin_root} lists a skill outside the plugin: {entry}")
+        folders.update([path] if (path / "SKILL.md").is_file() else skills_in(path))
+    return sorted(folders)
+
+
+def plugin_skill_folders(command):
+    """Every installed folder of a plugin skill such as "plugin:skill". Other commands return nothing."""
+    plugin, _, name = command.lstrip("/").rpartition(":")
+    if not plugin:
+        return []
+    return sorted(
+        folder
+        for installed, root in installed_plugins()
+        if installed == plugin and root.is_dir()
+        for folder in plugin_skills(root)
+        if name.lower() in (folder.name.lower(), declared_name(folder).lower())
+    )
+
+
+def enabled_plugins():
+    """The plugins turned on in the user settings."""
+    if not USER_SETTINGS.exists():
+        return set()
+    enabled = json.loads(USER_SETTINGS.read_text()).get("enabledPlugins", {})
+    return {key.partition("@")[0] for key, on in enabled.items() if on is True}
+
+
+def plugin_skill_list(names):
+    """(folder, "plugin:skill") for the named plugins, or for those turned on in the user settings."""
+    wanted = set(names) or enabled_plugins()
+    return [
+        (folder, f"{plugin}:{declared_name(folder) or folder.name}")
+        for plugin, root in installed_plugins()
+        if plugin in wanted and root.is_dir()
+        for folder in plugin_skills(root)
+    ]
 
 
 # --- Hook ------------------------------------------------------------------
@@ -586,34 +670,44 @@ def skill_folders(command, directories):
 
 
 def unapproved_message(payload, state):
-    """Returns the message for an unapproved skill, or None when the skill may run."""
+    """Returns (message, mode) for an unapproved skill, or None when the skill may run."""
     if payload["hook_event_name"] == "PreToolUse":
         command = payload["tool_input"]["skill"]
     else:
         command = payload["command_name"]
     directories = {Path(d).resolve() for d in (payload.get("cwd"), os.environ.get("CLAUDE_PROJECT_DIR")) if d}
     rejected = [folder for folder in skill_folders(command, directories) if not is_approved(folder, state)]
+    if rejected:
+        approve = f"make -C ~/workspace/ai-office review-skills SKILL='{printable(rejected[0])}'"
+        current_mode = state["mode"]
+    else:
+        plugin = command.lstrip("/").rpartition(":")[0]
+        approve = f"make -C ~/workspace/ai-office review-plugins PLUGIN='{printable(plugin)}'"
+        current_mode = state["plugin_mode"]
+        try:
+            rejected = [folder for folder in plugin_skill_folders(command) if not is_approved(folder, state)]
+        except Exception as error:  # noqa: BLE001 - a broken plugin record follows the plugin mode, not block
+            return f"Skill gate failed on plugin {printable(plugin)}: {type(error).__name__}: {printable(error)}", current_mode
     if not rejected:
         return None
     folders = ", ".join(printable(folder) for folder in rejected)
-    return (
+    message = (
         f"Skill gate: {printable(command)} is new or changed since its approval ({folders}). "
-        "The user can scan and approve it in a terminal: "
-        f"make -C ~/workspace/ai-office review-skills SKILL='{printable(rejected[0])}'"
+        f"The user can scan and approve it in a terminal: {approve}"
     )
+    return message, current_mode
 
 
 def hook(_args):
     """Exit 2 blocks the skill. A crash also blocks it, except in warn mode."""
-    current_mode = "block"
     try:
         state = load_state()
-        current_mode = state["mode"]
-        message = unapproved_message(json.load(sys.stdin), state)
+        result = unapproved_message(json.load(sys.stdin), state)
     except Exception as error:  # noqa: BLE001 - any failure must reach the decision below
-        message = f"Skill gate failed: {type(error).__name__}: {printable(error)}"
-    if message is None:
+        result = f"Skill gate failed: {type(error).__name__}: {printable(error)}", "block"
+    if result is None:
         return 0
+    message, current_mode = result
     if current_mode == "warn":
         print(json.dumps({"systemMessage": f"{message} (warning only)"}))
         return 0
@@ -643,11 +737,13 @@ def parse_arguments(arguments):
         command.add_argument("--no-llm", **no_llm)
         command.add_argument("--accept-high-risk", **high_risk)
         command.set_defaults(run=function)
+    command.add_argument("--plugins", action="store_true", help="NAMES are plugins: review their skills")
 
     commands.add_parser("status").set_defaults(run=status)
     commands.add_parser("hook").set_defaults(run=hook)
     command = commands.add_parser("mode")
-    command.add_argument("value", nargs="?", choices=("warn", "block"))
+    command.add_argument("--plugins", action="store_true", help="the mode for plugin skills")
+    command.add_argument("value", nargs="?", choices=MODES)
     command.set_defaults(run=mode)
     return parser.parse_args(arguments)
 

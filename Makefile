@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help setup check test records tasks new-task new-decision new-knowledge skills link-skills link-instructions check-my-skill-install write-workflow find-skill scan-skill install-skill update-skills review-skills skill-status skill-gate-mode lint-md
+.PHONY: help setup check test records tasks new-task new-decision new-knowledge skills link-skills link-instructions check-my-skill-install write-workflow find-skill scan-skill install-skill update-skills review-skills review-plugins skill-status skill-gate-mode plugin-gate-mode lint-md
 
 help: ## List targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
@@ -108,11 +108,17 @@ update-skills: ## Scan new versions of the installed skills, then install them: 
 review-skills: ## Scan and approve skills already installed: [SKILL=name-or-path] [NO_LLM=1] [HIGH_RISK=1]
 	@$(SKILL_GATE) review $(if $(SKILL),"$(SKILL)") $(STATIC) $(ACCEPT)
 
+review-plugins: ## Scan and approve the skills of plugins: [PLUGIN=name] (default: plugins on in user settings) [NO_LLM=1] [HIGH_RISK=1]
+	@$(SKILL_GATE) review --plugins $(PLUGIN) $(STATIC) $(ACCEPT)
+
 skill-status: ## List the installed skills and their approval
 	@$(SKILL_GATE) status
 
 skill-gate-mode: ## Show or set what Claude Code does with an unapproved skill: [MODE=warn|block]
 	@$(SKILL_GATE) mode $(MODE)
+
+plugin-gate-mode: ## Show or set what Claude Code does with an unapproved plugin skill: [MODE=warn|block]
+	@$(SKILL_GATE) mode --plugins $(MODE)
 
 # Lints only changed files: Vale on the whole repository can pass the 2-minute command limit.
 lint-md: ## Lint the changed and new Markdown files (or FILES="a.md b.md")

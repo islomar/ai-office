@@ -343,6 +343,90 @@ class SkillGateTest(unittest.TestCase):
         state.write_text("{broken")
         self.assertEqual(self.hook("demo").returncode, 2)
 
+    # Plugins
+
+    def plugin(self, name, skills=("demo",), listed=None, enabled=True):
+        """Installs a fake plugin. listed: the skill paths its manifest names."""
+        root = self.home / f".claude/plugins/cache/market/{name}/1.0"
+        for skill in skills:
+            self.skill(root / "skills" / skill, name=skill, text=f"{name} {skill}")
+        if listed is not None:
+            (root / ".claude-plugin").mkdir(parents=True)
+            (root / ".claude-plugin/plugin.json").write_text(json.dumps({"name": name, "skills": listed}))
+        record = self.home / ".claude/plugins/installed_plugins.json"
+        data = json.loads(record.read_text()) if record.exists() else {"version": 2, "plugins": {}}
+        data["plugins"][f"{name}@market"] = [{"scope": "user", "installPath": str(root)}]
+        record.write_text(json.dumps(data))
+        settings = self.home / ".claude/settings.json"
+        current = json.loads(settings.read_text()) if settings.exists() else {"enabledPlugins": {}}
+        current["enabledPlugins"][f"{name}@market"] = enabled
+        settings.write_text(json.dumps(current))
+        return root
+
+    def test_plugin_skills_warn_by_default_and_block_when_asked(self):
+        self.plugin("tools")
+        result = self.hook("tools:demo")
+        self.assertEqual(result.returncode, 0)
+        message = json.loads(result.stdout)["systemMessage"]
+        self.assertIn("tools:demo is new or changed", message)
+        self.assertIn("review-plugins PLUGIN='tools'", message)
+        self.assertEqual(self.gate("mode", "--plugins", "block").returncode, 0)
+        self.assertEqual(self.hook("tools:demo", "UserPromptExpansion").returncode, 2)
+        self.assertIn("Hook mode: block", self.gate("mode").stdout)
+        self.assertEqual(self.gate("mode", "--plugins", "warn").returncode, 1)
+
+    def test_skills_keep_their_own_mode_when_plugins_warn(self):
+        self.skill(self.claude / "demo")
+        self.assertEqual(self.hook("demo").returncode, 2)
+
+    def test_review_plugins_approves_their_skills_and_any_change_cancels_it(self):
+        root = self.plugin("tools", skills=("demo", "other"))
+        self.plugin("unused", enabled=False)
+        self.assertEqual(self.gate("mode", "--plugins", "block").returncode, 0)
+        self.assertEqual(self.gate("review", "--plugins").returncode, 0)
+        self.assertEqual(self.hook("tools:demo").returncode, 0)
+        self.assertEqual(self.hook("tools:other").returncode, 0)
+        self.assertEqual(self.hook("unused:demo").returncode, 2)
+        self.assertEqual(len(self.scans()), 2)
+        self.assertEqual(self.gate("review", "--plugins", "unused").returncode, 0)
+        self.assertEqual(self.hook("unused:demo").returncode, 0)
+        (root / "skills/demo/run.sh").write_text("echo hi")
+        self.assertEqual(self.hook("tools:demo").returncode, 2)
+
+    def test_the_manifest_decides_which_folders_are_plugin_skills(self):
+        root = self.plugin("tools", skills=("demo", "draft"), listed=["./skills/demo"])
+        self.assertEqual(self.gate("review", "--plugins").returncode, 0)
+        self.assertEqual(len(self.scans()), 1)
+        self.assertNotIn("draft", self.gate("status").stdout)
+        (root / ".claude-plugin/plugin.json").write_text(json.dumps({"skills": ["../../elsewhere"]}))
+        self.assertEqual(self.gate("mode", "--plugins", "block").returncode, 0)
+        self.assertEqual(self.hook("tools:demo").returncode, 2)
+
+    def test_a_broken_plugin_record_follows_the_plugin_mode_and_spares_other_skills(self):
+        own = self.skill(self.home / "workspace/ai-office/skills/demo")
+        self.claude.mkdir(parents=True)
+        (self.claude / "demo").symlink_to(own)
+        root = self.plugin("tools")
+        (root / ".claude-plugin").mkdir()
+        (root / ".claude-plugin/plugin.json").write_text(json.dumps({"skills": ["../../elsewhere"]}))
+        result = self.hook("tools:demo")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("Skill gate failed on plugin tools", json.loads(result.stdout)["systemMessage"])
+        (self.home / ".claude/plugins/installed_plugins.json").write_text("{broken")
+        self.assertEqual(self.hook("demo").returncode, 0)
+        self.assertEqual(self.hook("tools:demo").returncode, 0)
+        self.assertEqual(self.gate("mode", "--plugins", "block").returncode, 0)
+        self.assertEqual(self.hook("tools:demo").returncode, 2)
+
+    def test_status_lists_plugin_skills_and_their_approval(self):
+        self.plugin("tools")
+        self.plugin("unused", enabled=False)
+        output = self.gate("status").stdout
+        self.assertIn("Hook mode for plugin skills: warn", output)
+        self.assertRegex(output, r"tools:demo +NOT APPROVED\n")
+        self.assertIn("unused:demo", output)
+        self.assertIn("(plugin off in user settings)", output)
+
 
 if __name__ == "__main__":
     unittest.main()

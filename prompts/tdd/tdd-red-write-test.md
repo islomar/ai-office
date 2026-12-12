@@ -1,11 +1,8 @@
 <!-- START doctoc generated TOC please keep comment here to allow auto update -->
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
-**Table of Contents** *generated with [DocToc](https://github.com/thlorenz/doctoc)*
-
-- [Convenciones de testing para el proyecto](#convenciones-de-testing-para-el-proyecto)
-
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
+````text
 Estoy siguiendo un ciclo de desarrollo de TDD.
 
 Para hacer la fase de "RED", tenemos que crear un test, que falle.
@@ -75,3 +72,4 @@ Convenciones de Testing para el proyecto:
    - Preferir métodos estáticos `ClassName.create(dependencies = {})` para instanciar clases en producción y en tests,
      en lugar de usar `new ClassName(...)`. Asegúrate de que las clases nuevas expongan `static create()` y que los
      tests las creen mediante dicho método.
+````

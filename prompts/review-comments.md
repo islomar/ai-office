@@ -1,5 +1,6 @@
-# By Matt Pocock: https://lnkd.in/p/eC-5sdad
+# By Matt Pocock: <https://lnkd.in/p/eC-5sdad>
 
+```text
 Take a look at every code comment in <my codebase | this section of the code>.
 
 Categorise each comment as:
@@ -21,3 +22,4 @@ Once this is done:
 - Take a ratchet approach, assuming not all comments will be deleted this PR
 - Create a /delete-comment skill in this repository so we can repeat this process later
 - Estimate for me how many lines of code we'll shed by deleting all comments
+```

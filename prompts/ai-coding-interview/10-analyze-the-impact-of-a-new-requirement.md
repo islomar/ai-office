@@ -1,3 +1,4 @@
+```text
 We have received the following new business requirement:
 
 [NEW REQUIREMENT]
@@ -17,3 +18,4 @@ Do not introduce abstractions solely for hypothetical
 future requirements.
 
 Do not modify any files yet.
+```

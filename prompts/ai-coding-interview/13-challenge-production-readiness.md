@@ -1,3 +1,4 @@
+```text
 Given the implemented feature and its business purpose,
 challenge its readiness for production.
 
@@ -18,3 +19,4 @@ Explain the main trade-offs and propose the simplest
 reasonable approach.
 
 Do not implement anything.
+```

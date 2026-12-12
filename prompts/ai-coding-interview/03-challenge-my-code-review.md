@@ -1,3 +1,4 @@
+```text
 Here are my code review findings:
 
 [MY FINDINGS]
@@ -16,3 +17,4 @@ Classify findings as blocking, non-blocking or deferred.
 Justify each finding with concrete evidence.
 
 Do not modify any code.
+```

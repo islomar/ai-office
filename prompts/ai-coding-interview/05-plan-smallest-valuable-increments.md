@@ -1,3 +1,4 @@
+```text
 Given the following agreed requirements:
 
 [REQUIREMENTS]
@@ -21,3 +22,4 @@ Prefer the simplest solution that satisfies the current
 requirements.
 
 Do not modify any files yet.
+```

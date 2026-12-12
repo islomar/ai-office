@@ -1,5 +1,6 @@
 # This instruction introduces the idea of mutation testing without having to install a mutation-testing framework
 
+```text
 Act as a skeptical test reviewer.
 
 Identify tests that:
@@ -14,3 +15,4 @@ Suggest plausible mutations to the production code that
 would reveal weaknesses in the test suite.
 
 Do not modify any files.
+```

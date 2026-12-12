@@ -1,11 +1,8 @@
 <!-- START doctoc generated TOC please keep comment here to allow auto update -->
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
-**Table of Contents** *generated with [DocToc](https://github.com/thlorenz/doctoc)*
-
-- [Convenciones adicionales para TDD (implement)](#convenciones-adicionales-para-tdd-implement)
-
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
+````text
 Estoy siguiendo un ciclo de desarrollo de TDD.
 
 Hemos modificado el test. Y ahora tenemos que modificar la funcionalidad para que el test pase. Debes implementar la
@@ -30,3 +27,4 @@ deberíamos implementar.
   `ClassName.create(dependencies = {})` en vez de `new ClassName(...)`. Asegúrate de que las clases nuevas expongan
   `static create()` y que el constructor acepte dependencias con valores por defecto cuando sea necesario (p. ej.,
   `logger`, `dynamoDbClient`, etc.).
+````

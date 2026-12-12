@@ -1,15 +1,8 @@
 <!-- START doctoc generated TOC please keep comment here to allow auto update -->
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
-**Table of Contents** *generated with [DocToc](https://github.com/thlorenz/doctoc)*
-
-- [OBJETIVO DE LA TAREA](#objetivo-de-la-tarea)
-  - [STEP RED](#step-red)
-  - [STEP GREEN](#step-green)
-  - [STEP REFACTOR](#step-refactor)
-  - [Convenciones de testing para el proyecto](#convenciones-de-testing-para-el-proyecto)
-
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
+````text
 # OBJETIVO DE LA TAREA
 
 Estoy siguiendo un ciclo de desarrollo de TDD.
@@ -120,3 +113,4 @@ Convenciones de Testing para el proyecto:
    - Preferir métodos estáticos `ClassName.create(dependencies = {})` para instanciar clases en producción y en tests,
      en lugar de usar `new ClassName(...)`. Asegúrate de que las clases nuevas expongan `static create()` y que los
      tests las creen mediante dicho método.
+````

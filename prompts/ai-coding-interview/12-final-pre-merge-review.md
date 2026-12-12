@@ -1,3 +1,4 @@
+```text
 Act as a senior engineer reviewing this change before merge.
 
 Review the requirements, implementation, tests and diff.
@@ -16,3 +17,4 @@ Classify findings as blocking, non-blocking or deferred.
 Provide concrete evidence for each finding.
 
 Do not fix anything automatically.
+```

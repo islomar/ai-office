@@ -1,5 +1,6 @@
 # Ask mode
 
+```text
 Analyze the existing codebase without modifying it.
 
 Explain concisely:
@@ -12,3 +13,4 @@ Explain concisely:
 
 Distinguish observations from assumptions.
 Reference specific files and functions.
+```

@@ -1,3 +1,4 @@
+```text
 Review the implementation, tests and documented
 business requirements.
 
@@ -18,3 +19,4 @@ implementation details.
 
 Prioritize scenarios by customer impact and risk.
 Do not write any code yet.
+```

@@ -1,3 +1,4 @@
+```text
 Review the current changes against the existing
 ports-and-adapters architecture.
 
@@ -19,3 +20,4 @@ Reference concrete files and functions.
 Prioritize findings by severity.
 
 Do not modify any code.
+```

@@ -1,5 +1,6 @@
-# https://lnkd.in/p/exjqr6q3
+# <https://lnkd.in/p/exjqr6q3>
 
+```text
 Help me set up my first scheduled Claude agent in GitHub Actions. Work step by step. Ask me one question at a time and wait for my answer.
 
 1. Scan this repo: languages, test and lint commands, CI, weak spots (untested files, lint warnings, flaky tests, stale docs).
@@ -10,3 +11,4 @@ Help me set up my first scheduled Claude agent in GitHub Actions. Work step by s
 6. Add guardrails outside the agent: skip if this bot already has an open PR; re-run the verify command after the agent; fail if the diff leaves the allowed paths.
 7. Give the bot memory: a ledger issue it reads before work and updates after, so it does not repeat itself.
 8. Trigger one manual run with me and review the PR together. Then tune the prompt.
+```

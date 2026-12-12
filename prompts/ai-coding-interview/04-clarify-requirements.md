@@ -1,3 +1,4 @@
+```text
 Analyze the following business requirement:
 
 [REQUIREMENT]
@@ -12,3 +13,4 @@ Suggest concrete acceptance examples.
 
 Distinguish confirmed requirements from hypotheses.
 Do not implement anything yet.
+```

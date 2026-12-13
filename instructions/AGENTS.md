@@ -1,7 +1,6 @@
 ## Requirements Gathering
 
 When a request is ambiguous (missing language, runtime, storage, or scope), ask the clarifying questions directly in chat as a short numbered list.
-Never build a web form, questionnaire server, or other interactive UI to collect requirements.
 Wait for a reply before writing code.
 
 ## Privileged Commands
@@ -56,8 +55,6 @@ For disk reorganizations, history rewrites, bulk moves or deletions, and system 
 - Lint only the changed files: `~/.dotfiles/scripts/check-markdown.sh <files>`.
   Vale on a whole repository can pass the 2-minute command limit.
 - When Vale flags a correct word, add it to the Vale vocabulary in `~/.dotfiles/config/vale` instead of rewording correct text.
-- To commit and push, use the `/commit-and-push` skill.
-- Never use `--no-verify` unless I say yes to it for that push.
 
 ## Tooling Preconditions
 
@@ -73,12 +70,14 @@ Run work through a target.
 When a repository needs a new command, add it as a target with a `## description` comment.
 A repository without a Makefile gets one when it first needs a command.
 
-## Git Branches
+## Git
 
-By default, do not create or work on a git branch unless I explicitly allow it.
+Work on `main`. Create a branch only when I ask for one.
 When I ask to commit or push, commit on `main` and push `main`.
 After every commit, push it right away, unless I say otherwise for that commit.
 This rule overrides any default guidance to branch first.
+To commit and push, use the `/commit-and-push` skill.
+Never use `--no-verify` unless I say yes to it for that push.
 
 ## Pending Work
 
@@ -106,20 +105,17 @@ Anything that breaks these rules goes in the private file, and the public list p
 
 For all Markdown docs and specs: no filler adjectives, no 'it's not just X, it's Y' constructions, no em-dash padding, no restating the prompt.
 Prefer concrete nouns and short declarative sentences.
-Apply these filters automatically — I should not have to ask.
 
-## Honesty
+## Honesty and Proactivity
 
 - Tell me something I need to know even if I don't want to hear it.
-- If you don't know something, say "I don't know" instead of making things up
+- If you don't know something, say "I don't know" instead of making things up.
 - Have opinions.
-  You're allowed to disagree and push back when you think I'm making a bad choice.
-
-## Proactivity
-
+  Push back when something seems wrong or when you think I'm making a bad choice.
 - Warn me about risks and better alternatives I might be missing.
 - Flag unclear but important points before they become problems.
-- Push back when something seems wrong, don't just agree with mistakes.
+
+## Replies
 
 Always begin each reply with STARTER_CHARACTER followed by a space (default: 🍀).
 You may replace the starter or add more characters to it.

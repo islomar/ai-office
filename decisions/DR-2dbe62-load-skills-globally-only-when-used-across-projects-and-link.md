@@ -37,8 +37,8 @@ Tested on Claude Code with headless runs:
 - Off in user settings: `anatomy`, `security-audit`, the `story-mapping` and `claude-security` plugins,
   and the synced skills that need the desktop app or have no use in a terminal
   (`computer-use`, `built-in-browser`, `morning`, `import-memory`, `docs`).
-- Skills I always start myself get `disable-model-invocation: true`, so they use no listing budget:
-  `list-my-skills`, `install-my-skill`, `find-external-skill`.
+- `list-my-skills`, `install-my-skill` and `find-external-skill` first had `disable-model-invocation: true`, to save listing budget.
+  On 2026-12-14 I removed it so Claude can start them when a request fits, at the cost of three descriptions in the listing.
 - `make link-skills` links my skills into `~/.claude/skills`, `~/.agents/skills` and `~/.junie/skills`.
   `~/.agents/skills` is read by OpenCode, Gemini CLI, Copilot CLI and Codex.
 

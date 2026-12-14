@@ -38,8 +38,8 @@ Skills by other authors, installed with the skills CLI into `~/.agents/skills` a
 | `complexity-review` | `eferro/skill-factory` | on |
 | `hamburger-method` | `eferro/skill-factory` | on |
 | `small-safe-steps` | `eferro/skill-factory` | on |
-| `hexagonal-architecture` | not in the lock file | on |
-| `mutation-testing` | not in the lock file | on |
+| `hexagonal-architecture` | `eferro/skill-factory` | on |
+| `mutation-testing` | `eferro/skill-factory` | on |
 | `anatomy` | `wheresryan22/anatomy` | off in `skillOverrides` |
 | `security-audit` | `cloudflare/security-audit-skill` | off in `skillOverrides` |
 | `show-me` | `humanlayer/skills` | off in `skillOverrides` |
